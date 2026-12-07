@@ -1,0 +1,611 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Volume2,
+  VolumeX,
+  RotateCcw,
+  Square,
+  Sun,
+  Moon,
+  Trash2,
+  History,
+  Mic,
+} from 'lucide-react';
+import { AnnouncementLanguage, ChimeProfile, VoiceSettings } from './types';
+import { PAYMENT_CHANNELS } from './data/initialData';
+import {
+  buildAnnouncementScript,
+  formatClockTime,
+  formatNPR,
+  formatRelativeTime,
+  getChannelById,
+} from './utils/nepaliFormatter';
+import { announcePaymentVoice, stopSpeaking } from './utils/audioEngine';
+
+type MobileTab = 'speak' | 'history';
+
+const PRESET_AMOUNTS = [50, 100, 250, 500, 1000, 5000];
+const WAVE_BARS = [36, 68, 92, 50, 88, 64, 96, 44, 78, 56, 86, 40];
+const HISTORY_STORAGE_KEY = 'psn_spoken_history_v1';
+
+const DEFAULT_SPEAK_SETTINGS: VoiceSettings = {
+  enabled: true,
+  language: 'nepali',
+  chime: 'silent',
+  volume: 0.95,
+  rate: 0.96,
+  includeChannel: false,
+  includePayerName: false,
+  includeThankYou: true,
+  minAlertAmount: 0,
+  useDevanagariDigits: false,
+  preferredVoiceURI: '',
+  enabledChannels: {
+    fonepay: true,
+    esewa: true,
+    khalti: true,
+    connectips: true,
+    imepay: true,
+    nepalpay: true,
+  },
+};
+
+interface SpokenRecord {
+  id: string;
+  amount: number;
+  nepaliText: string;
+  englishText: string;
+  timestamp: string;
+}
+
+function loadHistory(): SpokenRecord[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<MobileTab>('speak');
+  const [amountInput, setAmountInput] = useState<string>('500');
+  const [errorMsg, setErrorMsg] = useState<string>('');
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(DEFAULT_SPEAK_SETTINGS);
+  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [history, setHistory] = useState<SpokenRecord[]>(loadHistory);
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('psn_theme_v1') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('psn_theme_v1', isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isDark]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [history]);
+
+  const channelMeta = getChannelById(PAYMENT_CHANNELS, 'esewa');
+
+  const playVoiceForAmount = useCallback(
+    (amount: number, recordId: string, overrideSettings?: VoiceSettings) => {
+      const cfg = overrideSettings ?? voiceSettings;
+      const script = buildAnnouncementScript(amount, channelMeta, '', cfg);
+
+      if (!cfg.enabled) {
+        return;
+      }
+
+      announcePaymentVoice(script, cfg, {
+        onStart: () => {
+          setIsSpeaking(true);
+          setSpeakingId(recordId);
+        },
+        onEnd: () => {
+          setIsSpeaking(false);
+          setSpeakingId(null);
+        },
+      });
+    },
+    [voiceSettings, channelMeta]
+  );
+
+  const recordAndSpeakPayment = useCallback(
+    (amount: number) => {
+      const script = buildAnnouncementScript(amount, channelMeta, '', voiceSettings);
+      const entry: SpokenRecord = {
+        id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        amount,
+        nepaliText: script.displayNepali,
+        englishText: script.displayEnglish,
+        timestamp: new Date().toISOString(),
+      };
+
+      setHistory((prev) => [entry, ...prev].slice(0, 100));
+      playVoiceForAmount(amount, entry.id);
+    },
+    [channelMeta, voiceSettings, playVoiceForAmount]
+  );
+
+  const handlePaymentSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const numeric = Number(amountInput);
+    if (
+      amountInput.trim() === '' ||
+      Number.isNaN(numeric) ||
+      numeric <= 0 ||
+      numeric > 9999999
+    ) {
+      setErrorMsg('Enter an amount between Rs. 1 and Rs. 99,99,999.');
+      return;
+    }
+    setErrorMsg('');
+    recordAndSpeakPayment(Math.round(numeric));
+  };
+
+  const handleStop = () => {
+    stopSpeaking();
+    setIsSpeaking(false);
+    setSpeakingId(null);
+  };
+
+  const handleLanguageChange = (language: AnnouncementLanguage) => {
+    const next = { ...voiceSettings, language };
+    setVoiceSettings(next);
+    if (history[0] && next.enabled) {
+      playVoiceForAmount(history[0].amount, history[0].id, next);
+    }
+  };
+
+  const handleToggleChime = () => {
+    const nextChime: ChimeProfile = voiceSettings.chime === 'silent' ? 'classic' : 'silent';
+    setVoiceSettings((prev) => ({ ...prev, chime: nextChime }));
+  };
+
+  const handleClearHistory = () => {
+    handleStop();
+    setHistory([]);
+  };
+
+  const parsedPreviewAmount = Number(amountInput);
+  const validPreviewAmount =
+    amountInput.trim() !== '' &&
+    !Number.isNaN(parsedPreviewAmount) &&
+    parsedPreviewAmount > 0 &&
+    parsedPreviewAmount <= 9999999
+      ? Math.round(parsedPreviewAmount)
+      : null;
+
+  const lastRecord = history[0] ?? null;
+
+  const previewScript = buildAnnouncementScript(
+    lastRecord?.amount ?? validPreviewAmount ?? 500,
+    channelMeta,
+    '',
+    voiceSettings
+  );
+
+  const displayAmount = lastRecord?.amount ?? validPreviewAmount ?? 0;
+
+  return (
+    <div className="min-h-[100dvh] bg-[#F7F8FA] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 flex flex-col max-w-md mx-auto sm:border-x sm:border-slate-200 dark:sm:border-slate-800 relative">
+      {/* Mobile Top App Bar (52px compact sticky header) */}
+      <header className="sticky top-0 z-30 h-[52px] px-4 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-[#C81E38] text-white flex items-center justify-center shrink-0">
+            <Volume2 className="w-3.5 h-3.5" />
+          </div>
+          <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
+            Payment Speak
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            role="group"
+            aria-label="Spoken language"
+            className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800"
+          >
+            {(
+              [
+                { id: 'nepali', label: 'नेपाली' },
+                { id: 'english', label: 'EN' },
+                { id: 'bilingual', label: 'Both' },
+              ] as Array<{ id: AnnouncementLanguage; label: string }>
+            ).map((lang) => {
+              const active = voiceSettings.language === lang.id;
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => handleLanguageChange(lang.id)}
+                  className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsDark((prev) => !prev)}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 active:bg-slate-100 dark:active:bg-slate-800"
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable Mobile Viewport (pb-20 clears 56px bottom nav) */}
+      <main className="flex-1 flex flex-col px-4 pt-4 pb-20">
+        {activeTab === 'speak' ? (
+          <div className="flex-1 flex flex-col justify-between gap-5">
+            {/* Stretch Zone: Live Voice Status & Spoken Phrase */}
+            <section
+              aria-label="Live Voice Display"
+              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {isSpeaking
+                      ? 'Speaking aloud'
+                      : lastRecord
+                        ? 'Last spoken payment'
+                        : 'Ready to speak'}
+                  </p>
+                  <div className="text-4xl font-bold tracking-tight font-mono-tabular text-slate-900 dark:text-white mt-1">
+                    {displayAmount > 0
+                      ? formatNPR(displayAmount, {
+                          useDevanagari: voiceSettings.language === 'nepali',
+                        })
+                      : 'Rs. 0'}
+                  </div>
+                </div>
+
+                {/* Live Acoustic Waveform */}
+                <div aria-hidden="true" className="flex items-center gap-1 h-9 shrink-0 pt-2">
+                  {WAVE_BARS.map((heightPct, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        height: `${isSpeaking ? heightPct : 18}%`,
+                        animationDelay: `${idx * 45}ms`,
+                      }}
+                      className={`w-1 rounded-full transition-colors ${
+                        isSpeaking
+                          ? 'bg-[#C81E38] dark:bg-rose-400 voice-bar-active'
+                          : 'bg-slate-200 dark:bg-slate-700'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Spoken Phrase & Replay/Stop */}
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/70 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  {(voiceSettings.language === 'nepali' ||
+                    voiceSettings.language === 'bilingual') && (
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white font-nepali leading-snug">
+                      “{previewScript.displayNepali}”
+                    </p>
+                  )}
+                  {(voiceSettings.language === 'english' ||
+                    voiceSettings.language === 'bilingual') && (
+                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-snug">
+                      “{previewScript.displayEnglish}”
+                    </p>
+                  )}
+                </div>
+
+                {isSpeaking ? (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  lastRecord && (
+                    <button
+                      type="button"
+                      onClick={() => playVoiceForAmount(lastRecord.amount, lastRecord.id)}
+                      aria-label="Replay last payment"
+                      className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-transform shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Replay</span>
+                    </button>
+                  )
+                )}
+              </div>
+
+              {/* Quick Audio Bar */}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVoiceSettings((prev) => ({ ...prev, enabled: !prev.enabled }))
+                  }
+                  aria-pressed={voiceSettings.enabled}
+                  className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {voiceSettings.enabled ? (
+                    <>
+                      <Volume2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>Speaker On</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="w-4 h-4 text-slate-400" />
+                      <span>Muted</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleChime}
+                  className="min-h-[44px] px-2.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                >
+                  {voiceSettings.chime === 'silent' ? 'Speak Only' : 'Chime + Speak'}
+                </button>
+
+                <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 pr-1">
+                  <span className="sr-only">Volume</span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={voiceSettings.volume}
+                    onChange={(e) =>
+                      setVoiceSettings((prev) => ({
+                        ...prev,
+                        volume: parseFloat(e.target.value),
+                      }))
+                    }
+                    className="w-16 accent-[#C81E38]"
+                  />
+                  <span className="font-mono-tabular w-8 text-right">
+                    {Math.round(voiceSettings.volume * 100)}%
+                  </span>
+                </label>
+              </div>
+            </section>
+
+            {/* Natural Thumb Zone: Amount Input + Presets + Speak CTA */}
+            <form
+              onSubmit={handlePaymentSubmit}
+              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4"
+            >
+              <div>
+                <label
+                  htmlFor="mobile-payment-amount"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+                >
+                  Payment Amount (NPR)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-base font-semibold text-slate-400 select-none">
+                    Rs.
+                  </span>
+                  <input
+                    id="mobile-payment-amount"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={9999999}
+                    step={1}
+                    value={amountInput}
+                    onChange={(e) => {
+                      setAmountInput(e.target.value);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    placeholder="Enter amount"
+                    className="w-full h-14 pl-14 pr-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-2xl font-bold font-mono-tabular text-slate-900 dark:text-white focus:outline-none focus:border-[#C81E38] focus:ring-2 focus:ring-[#C81E38]/15"
+                  />
+                </div>
+                {errorMsg && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 mt-1.5">
+                    {errorMsg}
+                  </p>
+                )}
+
+                {/* 3x2 Mobile Thumb Presets (min-h 46px) */}
+                <div className="grid grid-cols-3 gap-2 mt-3">
+                  {PRESET_AMOUNTS.map((amt) => {
+                    const selected = Number(amountInput) === amt;
+                    return (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => {
+                          setAmountInput(String(amt));
+                          setErrorMsg('');
+                          recordAndSpeakPayment(amt);
+                        }}
+                        className={`min-h-[46px] px-3 py-2 rounded-xl text-sm font-semibold font-mono-tabular border active:scale-[0.97] transition-all whitespace-nowrap ${
+                          selected
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                            : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        Rs. {amt.toLocaleString()}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full min-h-[54px] px-6 py-3.5 rounded-xl bg-[#C81E38] active:bg-[#AD1930] active:scale-[0.98] text-white font-semibold text-base flex items-center justify-center gap-2.5 transition-transform whitespace-nowrap"
+              >
+                <Volume2 className="w-5 h-5 shrink-0" />
+                <span>Speak Payment</span>
+              </button>
+            </form>
+          </div>
+        ) : (
+          /* Mobile Transaction History Screen */
+          <section
+            aria-label="Transaction History"
+            className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex-1 flex flex-col"
+          >
+            <div className="px-4 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Transaction History
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                  {history.length === 0
+                    ? 'No spoken payments yet'
+                    : `${history.length} payment${history.length === 1 ? '' : 's'} recorded`}
+                </p>
+              </div>
+
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearHistory}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear</span>
+                </button>
+              )}
+            </div>
+
+            {history.length === 0 ? (
+              <div className="flex-1 p-8 flex flex-col items-center justify-center text-center min-h-[320px]">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  No payments spoken yet
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-[240px]">
+                  Tap Speak below and enter any amount to hear it aloud and save it here.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('speak')}
+                  className="mt-4 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C81E38] text-white text-xs font-semibold"
+                >
+                  Speak First Payment
+                </button>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 overflow-y-auto">
+                {history.map((item) => {
+                  const rowSpeaking = isSpeaking && speakingId === item.id;
+                  return (
+                    <li
+                      key={item.id}
+                      className={`px-4 py-3.5 min-h-[64px] flex items-center justify-between gap-3 ${
+                        rowSpeaking ? 'bg-rose-50/70 dark:bg-rose-950/20' : ''
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-base font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                            +{formatNPR(item.amount, {
+                              useDevanagari: voiceSettings.language === 'nepali',
+                            })}
+                          </span>
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                            {formatRelativeTime(item.timestamp)} · {formatClockTime(item.timestamp)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 font-nepali truncate mt-0.5">
+                          {voiceSettings.language === 'english'
+                            ? item.englishText
+                            : item.nepaliText}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => playVoiceForAmount(item.amount, item.id)}
+                        aria-label={`Replay ${formatNPR(item.amount)}`}
+                        className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center active:scale-95 transition-all shrink-0 ${
+                          rowSpeaking
+                            ? 'bg-[#C81E38] border-[#C81E38] text-white'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <Volume2 className="w-4 h-4" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+      </main>
+
+      {/* Fixed Bottom Mobile Thumb Tab Bar (56px, total sticky height 108px < 15% cap) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 h-14 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 items-center"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab('speak')}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+            activeTab === 'speak'
+              ? 'text-[#C81E38] dark:text-rose-400'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Mic className="w-5 h-5" />
+          <span className="text-[11px] font-semibold tracking-tight">Speak</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('history')}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+            activeTab === 'history'
+              ? 'text-[#C81E38] dark:text-rose-400'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <History className="w-5 h-5" />
+          <span className="text-[11px] font-semibold tracking-tight tabular-nums">
+            History{history.length > 0 ? ` (${history.length})` : ''}
+          </span>
+        </button>
+      </nav>
+    </div>
+  );
+}

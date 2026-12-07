@@ -1,0 +1,6 @@
+{
+  "name": "Payment Speak Nepal",
+  "description": "Nepali merchant voice payment alert and QR soundbox app with real-time Nepali and English speech announcements, dynamic QR standee, and daily ledger.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
