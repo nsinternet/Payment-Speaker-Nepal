@@ -1,0 +1,216 @@
+package np.com.paymentspeak
+
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.android.gms.ads.MobileAds
+import np.com.paymentspeak.model.AnnouncementLanguage
+import np.com.paymentspeak.ui.SpeakViewModel
+import np.com.paymentspeak.ui.screens.HistoryScreen
+import np.com.paymentspeak.ui.screens.SpeakScreen
+import np.com.paymentspeak.ui.theme.PaymentSpeakTheme
+
+private enum class BottomTab { SPEAK, HISTORY }
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        MobileAds.initialize(this)
+
+        setContent {
+            val systemDark = isSystemInDarkTheme()
+            var isDark by remember { mutableStateOf(systemDark) }
+
+            PaymentSpeakTheme(darkTheme = isDark) {
+                PaymentSpeakApp(
+                    isDark = isDark,
+                    onToggleTheme = { isDark = !isDark }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PaymentSpeakApp(
+    isDark: Boolean,
+    onToggleTheme: () -> Unit,
+    viewModel: SpeakViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var activeTab by remember { mutableStateOf(BottomTab.SPEAK) }
+    val context = LocalContext.current
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Payment Speak",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                },
+                actions = {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        AnnouncementLanguage.entries.forEachIndexed { idx, lang ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = idx,
+                                    count = AnnouncementLanguage.entries.size
+                                ),
+                                selected = uiState.language == lang,
+                                onClick = { viewModel.setLanguage(lang) },
+                                label = {
+                                    Text(
+                                        text = lang.shortLabel,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = "Enable payment notification listener"
+                        )
+                    }
+
+                    IconButton(onClick = onToggleTheme) {
+                        Icon(
+                            imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = "Toggle theme"
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(
+                    selected = activeTab == BottomTab.SPEAK,
+                    onClick = { activeTab = BottomTab.SPEAK },
+                    icon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
+                    label = { Text("Speak", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                )
+                NavigationBarItem(
+                    selected = activeTab == BottomTab.HISTORY,
+                    onClick = { activeTab = BottomTab.HISTORY },
+                    icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                    label = {
+                        val count = uiState.history.size
+                        Text(
+                            text = if (count > 0) "History ($count)" else "History",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                )
+            }
+        }
+    ) { innerPadding ->
+        when (activeTab) {
+            BottomTab.SPEAK -> SpeakScreen(
+                uiState = uiState,
+                onAmountChange = viewModel::onAmountInputChange,
+                onPresetTap = { amt -> viewModel.recordAndSpeak(amt) },
+                onSpeakSubmit = viewModel::submitAmount,
+                onReplayLast = {
+                    uiState.history.firstOrNull()?.let { viewModel.speakAmount(it.amount, it.id) }
+                },
+                onStopSpeaking = viewModel::stopSpeaking,
+                onToggleSpeaker = viewModel::toggleSpeaker,
+                onToggleSpeakMode = viewModel::toggleSpeakMode,
+                onVolumeChange = viewModel::setVolume,
+                modifier = Modifier.padding(innerPadding)
+            )
+
+            BottomTab.HISTORY -> HistoryScreen(
+                uiState = uiState,
+                onReplayItem = { item -> viewModel.speakAmount(item.amount, item.id) },
+                onClearHistory = viewModel::clearHistory,
+                onGoToSpeak = { activeTab = BottomTab.SPEAK },
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+    }
+}

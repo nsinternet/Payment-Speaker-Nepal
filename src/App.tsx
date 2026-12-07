@@ -9,6 +9,8 @@ import {
   Trash2,
   History,
   Mic,
+  X,
+  Code2,
 } from 'lucide-react';
 import { AnnouncementLanguage, ChimeProfile, VoiceSettings } from './types';
 import { PAYMENT_CHANNELS } from './data/initialData';
@@ -20,8 +22,10 @@ import {
   getChannelById,
 } from './utils/nepaliFormatter';
 import { announcePaymentVoice, stopSpeaking } from './utils/audioEngine';
+import { AdBanner } from './components/AdBanner';
+import { KotlinProjectViewer } from './components/KotlinProjectViewer';
 
-type MobileTab = 'speak' | 'history';
+type MobileTab = 'speak' | 'history' | 'kotlin';
 
 const PRESET_AMOUNTS = [50, 100, 250, 500, 1000, 5000];
 const WAVE_BARS = [36, 68, 92, 50, 88, 64, 96, 44, 78, 56, 86, 40];
@@ -76,6 +80,7 @@ export default function App() {
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [history, setHistory] = useState<SpokenRecord[]>(loadHistory);
+  const [privacyOpen, setPrivacyOpen] = useState<boolean>(false);
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
       return localStorage.getItem('psn_theme_v1') === 'dark';
@@ -264,9 +269,9 @@ export default function App() {
       </header>
 
       {/* Scrollable Mobile Viewport (pb-20 clears 56px bottom nav) */}
-      <main className="flex-1 flex flex-col px-4 pt-4 pb-20">
+      <main className="flex-1 flex flex-col px-4 pt-4 pb-20 gap-4">
         {activeTab === 'speak' ? (
-          <div className="flex-1 flex flex-col justify-between gap-5">
+          <div className="flex-1 flex flex-col justify-between gap-4">
             {/* Stretch Zone: Live Voice Status & Spoken Phrase */}
             <section
               aria-label="Live Voice Display"
@@ -290,7 +295,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Live Acoustic Waveform */}
                 <div aria-hidden="true" className="flex items-center gap-1 h-9 shrink-0 pt-2">
                   {WAVE_BARS.map((heightPct, idx) => (
                     <span
@@ -309,7 +313,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Spoken Phrase & Replay/Stop */}
               <div className="rounded-xl bg-slate-50 dark:bg-slate-900/70 p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
                   {(voiceSettings.language === 'nepali' ||
@@ -350,7 +353,6 @@ export default function App() {
                 )}
               </div>
 
-              {/* Quick Audio Bar */}
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
@@ -404,6 +406,9 @@ export default function App() {
               </div>
             </section>
 
+            {/* AdSense Responsive Banner (renders only when VITE_ADSENSE_CLIENT & VITE_ADSENSE_SLOT are configured) */}
+            <AdBanner format="horizontal" />
+
             {/* Natural Thumb Zone: Amount Input + Presets + Speak CTA */}
             <form
               onSubmit={handlePaymentSubmit}
@@ -442,7 +447,6 @@ export default function App() {
                   </p>
                 )}
 
-                {/* 3x2 Mobile Thumb Presets (min-h 46px) */}
                 <div className="grid grid-cols-3 gap-2 mt-3">
                   {PRESET_AMOUNTS.map((amt) => {
                     const selected = Number(amountInput) === amt;
@@ -477,106 +481,124 @@ export default function App() {
               </button>
             </form>
           </div>
-        ) : (
+        ) : activeTab === 'history' ? (
           /* Mobile Transaction History Screen */
-          <section
-            aria-label="Transaction History"
-            className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex-1 flex flex-col"
-          >
-            <div className="px-4 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Transaction History
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                  {history.length === 0
-                    ? 'No spoken payments yet'
-                    : `${history.length} payment${history.length === 1 ? '' : 's'} recorded`}
-                </p>
+          <div className="flex-1 flex flex-col gap-4">
+            <section
+              aria-label="Transaction History"
+              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex-1 flex flex-col"
+            >
+              <div className="px-4 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    Transaction History
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                    {history.length === 0
+                      ? 'No spoken payments yet'
+                      : `${history.length} payment${history.length === 1 ? '' : 's'} recorded`}
+                  </p>
+                </div>
+
+                {history.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearHistory}
+                    className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear</span>
+                  </button>
+                )}
               </div>
 
-              {history.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearHistory}
-                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Clear</span>
-                </button>
-              )}
-            </div>
-
-            {history.length === 0 ? (
-              <div className="flex-1 p-8 flex flex-col items-center justify-center text-center min-h-[320px]">
-                <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                  No payments spoken yet
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-[240px]">
-                  Tap Speak below and enter any amount to hear it aloud and save it here.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('speak')}
-                  className="mt-4 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C81E38] text-white text-xs font-semibold"
-                >
-                  Speak First Payment
-                </button>
-              </div>
-            ) : (
-              <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 overflow-y-auto">
-                {history.map((item) => {
-                  const rowSpeaking = isSpeaking && speakingId === item.id;
-                  return (
-                    <li
-                      key={item.id}
-                      className={`px-4 py-3.5 min-h-[64px] flex items-center justify-between gap-3 ${
-                        rowSpeaking ? 'bg-rose-50/70 dark:bg-rose-950/20' : ''
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-base font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400">
-                            +{formatNPR(item.amount, {
-                              useDevanagari: voiceSettings.language === 'nepali',
-                            })}
-                          </span>
-                          <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
-                            {formatRelativeTime(item.timestamp)} · {formatClockTime(item.timestamp)}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 font-nepali truncate mt-0.5">
-                          {voiceSettings.language === 'english'
-                            ? item.englishText
-                            : item.nepaliText}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => playVoiceForAmount(item.amount, item.id)}
-                        aria-label={`Replay ${formatNPR(item.amount)}`}
-                        className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center active:scale-95 transition-all shrink-0 ${
-                          rowSpeaking
-                            ? 'bg-[#C81E38] border-[#C81E38] text-white'
-                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+              {history.length === 0 ? (
+                <div className="flex-1 p-8 flex flex-col items-center justify-center text-center min-h-[280px]">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    No payments spoken yet
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-[240px]">
+                    Tap Speak below and enter any amount to hear it aloud and save it here.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('speak')}
+                    className="mt-4 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C81E38] text-white text-xs font-semibold"
+                  >
+                    Speak First Payment
+                  </button>
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 overflow-y-auto">
+                  {history.map((item) => {
+                    const rowSpeaking = isSpeaking && speakingId === item.id;
+                    return (
+                      <li
+                        key={item.id}
+                        className={`px-4 py-3.5 min-h-[64px] flex items-center justify-between gap-3 ${
+                          rowSpeaking ? 'bg-rose-50/70 dark:bg-rose-950/20' : ''
                         }`}
                       >
-                        <Volume2 className="w-4 h-4" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-2">
+                            <span className="text-base font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                              +{formatNPR(item.amount, {
+                                useDevanagari: voiceSettings.language === 'nepali',
+                              })}
+                            </span>
+                            <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                              {formatRelativeTime(item.timestamp)} · {formatClockTime(item.timestamp)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-300 font-nepali truncate mt-0.5">
+                            {voiceSettings.language === 'english'
+                              ? item.englishText
+                              : item.nepaliText}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => playVoiceForAmount(item.amount, item.id)}
+                          aria-label={`Replay ${formatNPR(item.amount)}`}
+                          className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center active:scale-95 transition-all shrink-0 ${
+                            rowSpeaking
+                              ? 'bg-[#C81E38] border-[#C81E38] text-white'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          <Volume2 className="w-4 h-4" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* AdSense Responsive Banner on History tab */}
+            <AdBanner format="auto" />
+
+            {/* Quiet Privacy & Ad Policy link required for AdSense review */}
+            <div className="text-center pb-1">
+              <button
+                type="button"
+                onClick={() => setPrivacyOpen(true)}
+                className="min-h-[44px] px-3 text-xs font-medium text-slate-500 dark:text-slate-400 hover:underline"
+              >
+                Privacy Policy & About Payment Speak Nepal
+              </button>
+            </div>
+          </div>
+        ) : (
+          <KotlinProjectViewer />
         )}
       </main>
 
       {/* Fixed Bottom Mobile Thumb Tab Bar (56px, total sticky height 108px < 15% cap) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 h-14 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 items-center"
+        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 h-14 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 items-center"
       >
         <button
           type="button"
@@ -605,7 +627,68 @@ export default function App() {
             History{history.length > 0 ? ` (${history.length})` : ''}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('kotlin')}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+            activeTab === 'kotlin'
+              ? 'text-[#C81E38] dark:text-rose-400'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Code2 className="w-5 h-5" />
+          <span className="text-[11px] font-semibold tracking-tight">Kotlin UI</span>
+        </button>
       </nav>
+
+      {/* Privacy Policy & Ad Disclosure Bottom Sheet */}
+      {privacyOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end justify-center"
+          onClick={() => setPrivacyOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Privacy Policy and About"
+            className="w-full max-w-md bg-white dark:bg-[#111827] rounded-t-3xl border-t border-slate-200 dark:border-slate-800 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                Privacy & About
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPrivacyOpen(false)}
+                aria-label="Close privacy policy"
+                className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl flex items-center justify-center text-slate-500"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2.5 leading-relaxed">
+              <p>
+                <strong>Payment Speak Nepal</strong> announces NPR payment amounts aloud in Nepali and English using your browser’s built-in speech engine.
+              </p>
+              <p>
+                <strong>Local Data:</strong> Spoken payment history and appearance preferences are stored locally on your device (`localStorage`) and are never uploaded to external servers.
+              </p>
+              <p>
+                <strong>Advertising:</strong> When deployed with Google AdSense, third-party vendors including Google may use cookies to serve ads based on prior visits. You can manage ad personalization in Google Ads Settings.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPrivacyOpen(false)}
+              className="w-full min-h-[46px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
