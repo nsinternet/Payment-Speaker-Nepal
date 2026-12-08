@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
+import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +71,8 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: (() -> Unit)? = null
+    private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private var wakeLock: PowerManager.WakeLock? = null
 
     init {
         tts = TextToSpeech(appContext, this).apply {
@@ -86,12 +89,14 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
 
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId == "final") {
+                        releaseWakeLock()
                         _state.update { it.copy(isSpeaking = false, speakingId = null) }
                     }
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
+                    releaseWakeLock()
                     _state.update { it.copy(isSpeaking = false, speakingId = null) }
                 }
             })
@@ -136,6 +141,7 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
         val executeSpeak = {
             val engine = tts
             if (engine != null && ttsReady) {
+                acquireWakeLock()
                 engine.stop()
                 _state.update { it.copy(isSpeaking = true, speakingId = recordId) }
 
@@ -179,7 +185,30 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
 
     fun stopSpeaking() {
         tts?.stop()
+        releaseWakeLock()
         _state.update { it.copy(isSpeaking = false, speakingId = null) }
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock == null) {
+                wakeLock = powerManager?.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "PaymentSpeak:AlertWakeLock"
+                )?.apply { setReferenceCounted(false) }
+            }
+            wakeLock?.acquire(6_000L)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
     }
 
     fun setLanguage(language: AnnouncementLanguage) {

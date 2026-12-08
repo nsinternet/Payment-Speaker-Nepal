@@ -1,7 +1,10 @@
 package np.com.paymentspeak.service
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import np.com.paymentspeak.audio.PaymentSpeechEngine
@@ -37,9 +40,20 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
 
         private val AMOUNT_PATTERN = Pattern.compile(
-            "(?:NPR|NRs|Rs\\.?|रु\\.?)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)",
+            "(?:NPR|NRs|Rs\\.?|रु\\.?|रू\\.?)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)",
             Pattern.CASE_INSENSITIVE
         )
+
+        fun rebindIfNeeded(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    requestRebind(
+                        ComponentName(context.applicationContext, PaymentNotificationListener::class.java)
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     private var lastSignature: String = ""
@@ -53,7 +67,13 @@ class PaymentNotificationListener : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val combined = "$title $text $bigText".trim()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+        val summaryText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString().orEmpty()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.joinToString(" ") { it.toString() }
+            .orEmpty()
+
+        val combined = "$title $text $bigText $subText $summaryText $textLines".trim()
         if (combined.isBlank()) return
 
         val lower = combined.lowercase()

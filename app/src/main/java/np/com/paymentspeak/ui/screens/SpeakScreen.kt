@@ -69,6 +69,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import np.com.paymentspeak.model.AnnouncementLanguage
 import np.com.paymentspeak.model.PaymentDirection
+import np.com.paymentspeak.service.PaymentNotificationListener
 import np.com.paymentspeak.ui.SpeakUiState
 import np.com.paymentspeak.ui.components.AdMobBanner
 import np.com.paymentspeak.ui.theme.EmeraldPositive
@@ -83,6 +84,7 @@ fun SpeakScreen(
     onAmountChange: (String) -> Unit,
     onDirectionChange: (PaymentDirection) -> Unit,
     onPresetTap: (Long) -> Unit,
+    onQuickAlert: (Long, PaymentDirection, String) -> Unit,
     onSpeakSubmit: () -> Unit,
     onReplayLast: () -> Unit,
     onStopSpeaking: () -> Unit,
@@ -103,9 +105,13 @@ fun SpeakScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                listenerEnabled = NotificationManagerCompat
+                val enabled = NotificationManagerCompat
                     .getEnabledListenerPackages(context)
                     .contains(context.packageName)
+                listenerEnabled = enabled
+                if (enabled) {
+                    PaymentNotificationListener.rebindIfNeeded(context)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -125,63 +131,106 @@ fun SpeakScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Notification Auto-Speak Status Card
+        // Notification Auto-Speak Status Card + Quick Alert Test
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.NotificationsActive,
-                        contentDescription = null,
-                        tint = if (listenerEnabled) EmeraldPositive else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = if (listenerEnabled) {
-                                "Auto-Speak Active"
-                            } else {
-                                "Enable Auto-Speak Alerts"
-                            },
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = if (listenerEnabled) EmeraldPositive else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = if (listenerEnabled) {
-                                "Speaks received & sent wallet or bank alerts"
-                            } else {
-                                "Allow notification access to speak money received & sent"
+                        Column {
+                            Text(
+                                text = if (listenerEnabled) {
+                                    "Auto-Speak Active"
+                                } else {
+                                    "Enable Auto-Speak Alerts"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (listenerEnabled) {
+                                    "Speaks received & sent wallet or bank alerts"
+                                } else {
+                                    "Allow notification access to speak money received & sent"
+                                },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (!listenerEnabled) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             },
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text("Enable", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
 
-                if (!listenerEnabled) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onQuickAlert(500L, PaymentDirection.RECEIVED, "eSewa Alert") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Text("Enable", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Alert: +Rs. 500",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EmeraldPositive,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onQuickAlert(250L, PaymentDirection.SENT, "Fonepay Alert") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = "Alert: -Rs. 250",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
                     }
                 }
             }

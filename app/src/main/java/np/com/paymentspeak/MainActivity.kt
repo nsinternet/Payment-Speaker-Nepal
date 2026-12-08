@@ -193,6 +193,7 @@ private fun PaymentSpeakApp(
                 onAmountChange = viewModel::onAmountInputChange,
                 onDirectionChange = viewModel::setDirection,
                 onPresetTap = { amt -> viewModel.recordAndSpeak(amt) },
+                onQuickAlert = { amt, dir, src -> viewModel.recordAndSpeak(amt, dir, src) },
                 onSpeakSubmit = viewModel::submitAmount,
                 onReplayLast = {
                     uiState.history.firstOrNull()?.let { viewModel.speakAmount(it.amount, it.direction, it.id) }

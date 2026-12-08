@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, FileCode2 } from 'lucide-react';
+import { Check, Copy, Download, FileCode2 } from 'lucide-react';
 
 import mainActivityKt from '../../app/src/main/java/np/com/paymentspeak/MainActivity.kt?raw';
 import speakScreenKt from '../../app/src/main/java/np/com/paymentspeak/ui/screens/SpeakScreen.kt?raw';
@@ -124,23 +124,35 @@ export const KotlinProjectViewer: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 active:scale-95 transition-transform shrink-0 whitespace-nowrap"
-        >
-          {copied ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <a
+            href="https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[40px] px-3 rounded-xl bg-[#C81E38] text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Get APK</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Kotlin File Picker */}

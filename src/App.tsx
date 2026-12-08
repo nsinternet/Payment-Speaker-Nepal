@@ -30,6 +30,7 @@ import {
 import { announcePaymentVoice, stopSpeaking } from './utils/audioEngine';
 import { AdBanner } from './components/AdBanner';
 import { KotlinProjectViewer } from './components/KotlinProjectViewer';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 type MobileTab = 'speak' | 'history' | 'kotlin';
 
@@ -266,6 +267,8 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton />
+
           <div
             role="group"
             aria-label="Spoken language"
@@ -306,6 +309,8 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      <OfflineIndicator />
 
       {/* Scrollable Mobile Viewport (pb-20 clears 56px bottom nav) */}
       <main className="flex-1 flex flex-col px-4 pt-4 pb-20 gap-4">
