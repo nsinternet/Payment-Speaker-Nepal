@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -53,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -252,26 +256,48 @@ private fun PaymentSpeakApp(
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(
-                    selected = activeTab == BottomTab.SPEAK,
-                    onClick = { activeTab = BottomTab.SPEAK },
-                    icon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
-                    label = { Text("Speak", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                )
-                NavigationBarItem(
-                    selected = activeTab == BottomTab.HISTORY,
-                    onClick = { activeTab = BottomTab.HISTORY },
-                    icon = { Icon(Icons.Rounded.History, contentDescription = null) },
-                    label = {
-                        val count = uiState.history.size
-                        Text(
-                            text = if (count > 0) "History ($count)" else "History",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        windowInsets = WindowInsets(0, 0, 0, 0)
+                    ) {
+                        NavigationBarItem(
+                            selected = activeTab == BottomTab.SPEAK,
+                            onClick = { activeTab = BottomTab.SPEAK },
+                            icon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
+                            label = { Text("Speak", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == BottomTab.HISTORY,
+                            onClick = { activeTab = BottomTab.HISTORY },
+                            icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                            label = {
+                                val count = uiState.history.size
+                                Text(
+                                    text = if (count > 0) "History ($count)" else "History",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         )
                     }
-                )
+                    Text(
+                        text = "Developed by Connect Nepal",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                    )
+                }
             }
         }
     ) { innerPadding ->

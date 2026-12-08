@@ -346,8 +346,8 @@ export default function App() {
 
       <OfflineIndicator />
 
-      {/* Scrollable Mobile Viewport (pb-20 clears 56px bottom nav) */}
-      <main className="flex-1 flex flex-col px-4 pt-4 pb-20 gap-4">
+      {/* Scrollable Mobile Viewport (pb-24 clears bottom bar) */}
+      <main className="flex-1 flex flex-col px-4 pt-4 pb-24 gap-4">
         {activeTab === 'speak' ? (
           <div className="flex-1 flex flex-col justify-between gap-4">
             {/* Auto-Speak Notification Listener Preview & Simulator */}
@@ -772,51 +772,56 @@ export default function App() {
         )}
       </main>
 
-      {/* Fixed Bottom Mobile Thumb Tab Bar (56px, total sticky height 108px < 15% cap) */}
+      {/* Fixed Bottom Mobile Thumb Tab Bar + Developer Credit */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 h-14 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 items-center"
+        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800"
       >
-        <button
-          type="button"
-          onClick={() => setActiveTab('speak')}
-          className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-            activeTab === 'speak'
-              ? 'text-[#C81E38] dark:text-rose-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <Mic className="w-5 h-5" />
-          <span className="text-[11px] font-semibold tracking-tight">Speak</span>
-        </button>
+        <div className="h-12 grid grid-cols-3 items-center">
+          <button
+            type="button"
+            onClick={() => setActiveTab('speak')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              activeTab === 'speak'
+                ? 'text-[#C81E38] dark:text-rose-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <Mic className="w-5 h-5" />
+            <span className="text-[11px] font-semibold tracking-tight">Speak</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('history')}
-          className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-            activeTab === 'history'
-              ? 'text-[#C81E38] dark:text-rose-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <History className="w-5 h-5" />
-          <span className="text-[11px] font-semibold tracking-tight tabular-nums">
-            History{history.length > 0 ? ` (${history.length})` : ''}
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('history')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              activeTab === 'history'
+                ? 'text-[#C81E38] dark:text-rose-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <History className="w-5 h-5" />
+            <span className="text-[11px] font-semibold tracking-tight tabular-nums">
+              History{history.length > 0 ? ` (${history.length})` : ''}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('kotlin')}
-          className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-            activeTab === 'kotlin'
-              ? 'text-[#C81E38] dark:text-rose-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <Code2 className="w-5 h-5" />
-          <span className="text-[11px] font-semibold tracking-tight">Kotlin UI</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('kotlin')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              activeTab === 'kotlin'
+                ? 'text-[#C81E38] dark:text-rose-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <Code2 className="w-5 h-5" />
+            <span className="text-[11px] font-semibold tracking-tight">Kotlin UI</span>
+          </button>
+        </div>
+        <div className="px-3 pb-1.5 text-center text-[10px] font-medium tracking-tight text-slate-500 dark:text-slate-400 leading-none">
+          Developed by Connect Nepal
+        </div>
       </nav>
 
       {/* Privacy Policy & Ad Disclosure Bottom Sheet */}
