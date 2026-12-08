@@ -135,13 +135,25 @@ function selectVoiceForEnglish(
   );
 }
 
+export function preloadSpeechVoices(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.getVoices();
+}
+
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+    window.speechSynthesis.getVoices();
+  });
+}
+
 export function stopSpeaking(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
 }
 
-export async function announcePaymentVoice(
+export function announcePaymentVoice(
   script: BuiltAnnouncement,
   settings: VoiceSettings,
   callbacks?: {
@@ -150,81 +162,94 @@ export async function announcePaymentVoice(
   }
 ): Promise<void> {
   callbacks?.onStart?.();
-  stopSpeaking();
-
-  try {
-    await playPaymentChime(settings.chime, settings.volume);
-  } catch {
-    // Ignore audio context autoplay restrictions silently
+  if (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+  ) {
+    window.speechSynthesis.cancel();
   }
 
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    setTimeout(() => callbacks?.onEnd?.(), 1600);
-    return;
-  }
-
-  const voices = window.speechSynthesis.getVoices();
-  const utterances: SpeechSynthesisUtterance[] = [];
-
-  if (settings.language === 'nepali' || settings.language === 'bilingual') {
-    const { voice, supportsDevanagari } = selectVoiceForNepali(voices, settings.preferredVoiceURI);
-    const text = supportsDevanagari ? script.speakNepaliDevanagari : script.speakNepaliPhonetic;
-    const utt = new SpeechSynthesisUtterance(text);
-    if (voice) {
-      utt.voice = voice;
-      utt.lang = voice.lang;
-    } else {
-      utt.lang = 'ne-NP';
+  const triggerSpeech = (): Promise<void> => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setTimeout(() => callbacks?.onEnd?.(), 1600);
+      return Promise.resolve();
     }
-    utt.volume = Math.min(1, Math.max(0.1, settings.volume));
-    utt.rate = settings.rate;
-    utt.pitch = 1.02;
-    utterances.push(utt);
-  }
 
-  if (settings.language === 'english' || settings.language === 'bilingual') {
-    const enVoice = selectVoiceForEnglish(voices, settings.preferredVoiceURI);
-    const utt = new SpeechSynthesisUtterance(script.speakEnglish);
-    if (enVoice) {
-      utt.voice = enVoice;
-      utt.lang = enVoice.lang;
-    } else {
-      utt.lang = 'en-IN';
+    const voices = window.speechSynthesis.getVoices();
+    const utterances: SpeechSynthesisUtterance[] = [];
+
+    if (settings.language === 'nepali' || settings.language === 'bilingual') {
+      const { voice, supportsDevanagari } = selectVoiceForNepali(voices, settings.preferredVoiceURI);
+      const text = supportsDevanagari ? script.speakNepaliDevanagari : script.speakNepaliPhonetic;
+      const utt = new SpeechSynthesisUtterance(text);
+      if (voice) {
+        utt.voice = voice;
+        utt.lang = voice.lang;
+      } else {
+        utt.lang = supportsDevanagari ? 'ne-NP' : 'en-IN';
+      }
+      utt.volume = Math.min(1, Math.max(0.1, settings.volume));
+      utt.rate = settings.rate;
+      utt.pitch = 1.02;
+      utterances.push(utt);
     }
-    utt.volume = Math.min(1, Math.max(0.1, settings.volume));
-    utt.rate = settings.rate;
-    utt.pitch = 1.0;
-    utterances.push(utt);
-  }
 
-  if (utterances.length === 0) {
-    callbacks?.onEnd?.();
-    return;
-  }
+    if (settings.language === 'english' || settings.language === 'bilingual') {
+      const enVoice = selectVoiceForEnglish(voices, settings.preferredVoiceURI);
+      const utt = new SpeechSynthesisUtterance(script.speakEnglish);
+      if (enVoice) {
+        utt.voice = enVoice;
+        utt.lang = enVoice.lang;
+      } else {
+        utt.lang = 'en-IN';
+      }
+      utt.volume = Math.min(1, Math.max(0.1, settings.volume));
+      utt.rate = settings.rate;
+      utt.pitch = 1.0;
+      utterances.push(utt);
+    }
 
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
+    if (utterances.length === 0) {
       callbacks?.onEnd?.();
-      resolve();
-    };
+      return Promise.resolve();
+    }
 
-    const safetyTimeout = window.setTimeout(finish, 9500);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        callbacks?.onEnd?.();
+        resolve();
+      };
 
-    const lastUtterance = utterances[utterances.length - 1];
-    lastUtterance.onend = () => {
-      window.clearTimeout(safetyTimeout);
-      finish();
-    };
-    lastUtterance.onerror = () => {
-      window.clearTimeout(safetyTimeout);
-      finish();
-    };
+      const safetyTimeout = setTimeout(finish, 9500);
 
-    utterances.forEach((u) => {
-      window.speechSynthesis.speak(u);
+      const lastUtterance = utterances[utterances.length - 1];
+      lastUtterance.onend = () => {
+        clearTimeout(safetyTimeout);
+        finish();
+      };
+      lastUtterance.onerror = () => {
+        clearTimeout(safetyTimeout);
+        finish();
+      };
+
+      utterances.forEach((u) => {
+        window.speechSynthesis.speak(u);
+      });
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
     });
-  });
+  };
+
+  if (settings.chime === 'silent' || settings.volume <= 0.01) {
+    return triggerSpeech();
+  }
+
+  return playPaymentChime(settings.chime, settings.volume)
+    .catch(() => {})
+    .then(() => triggerSpeech());
 }

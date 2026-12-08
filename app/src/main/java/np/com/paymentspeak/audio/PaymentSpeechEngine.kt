@@ -70,15 +70,27 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var pendingSpeech: (() -> Unit)? = null
+    private var triedGoogleFallback = false
+    private val pendingSpeeches = mutableListOf<() -> Unit>()
     private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private var wakeLock: PowerManager.WakeLock? = null
 
     init {
-        tts = TextToSpeech(appContext, this).apply {
+        initTts(enginePackage = null)
+    }
+
+    private fun initTts(enginePackage: String?) {
+        ttsReady = false
+        tts?.shutdown()
+        val listener = this
+        tts = (if (enginePackage != null) {
+            TextToSpeech(appContext, listener, enginePackage)
+        } else {
+            TextToSpeech(appContext, listener)
+        }).apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
@@ -104,10 +116,17 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
     }
 
     override fun onInit(status: Int) {
-        ttsReady = (status == TextToSpeech.SUCCESS)
-        if (ttsReady) {
-            pendingSpeech?.invoke()
-            pendingSpeech = null
+        if (status == TextToSpeech.SUCCESS) {
+            ttsReady = true
+            val queued = synchronized(pendingSpeeches) {
+                val copy = pendingSpeeches.toList()
+                pendingSpeeches.clear()
+                copy
+            }
+            queued.forEach { it.invoke() }
+        } else if (!triedGoogleFallback) {
+            triedGoogleFallback = true
+            initTts("com.google.android.tts")
         }
     }
 
@@ -148,28 +167,39 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
                 scope.launch {
                     if (current.speakMode == SpeakMode.CHIME_AND_SPEAK) {
                         playChime((current.volume * 100).toInt().coerceIn(10, 100))
-                        delay(300)
+                        delay(280)
                     }
 
                     val script = NepaliNumberWords.buildScript(amount, direction)
                     val params = Bundle().apply {
+                        putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
                         putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, current.volume)
                     }
 
                     when (current.language) {
                         AnnouncementLanguage.NEPALI -> {
-                            selectLocale(engine, Locale("ne", "NP"), Locale("hi", "IN"))
-                            engine.speak(script.speakNepali, TextToSpeech.QUEUE_FLUSH, params, "final")
+                            val hasDevanagari = selectDevanagariLocale(engine)
+                            if (hasDevanagari) {
+                                engine.speak(script.speakNepali, TextToSpeech.QUEUE_FLUSH, params, "final")
+                            } else {
+                                selectEnglishLocale(engine)
+                                engine.speak(script.speakEnglish, TextToSpeech.QUEUE_FLUSH, params, "final")
+                            }
                         }
                         AnnouncementLanguage.ENGLISH -> {
-                            selectLocale(engine, Locale("en", "IN"), Locale.UK)
+                            selectEnglishLocale(engine)
                             engine.speak(script.speakEnglish, TextToSpeech.QUEUE_FLUSH, params, "final")
                         }
                         AnnouncementLanguage.BILINGUAL -> {
-                            selectLocale(engine, Locale("ne", "NP"), Locale("hi", "IN"))
-                            engine.speak(script.speakNepali, TextToSpeech.QUEUE_FLUSH, params, "part1")
-                            selectLocale(engine, Locale("en", "IN"), Locale.UK)
-                            engine.speak(script.speakEnglish, TextToSpeech.QUEUE_ADD, params, "final")
+                            val hasDevanagari = selectDevanagariLocale(engine)
+                            if (hasDevanagari) {
+                                engine.speak(script.speakNepali, TextToSpeech.QUEUE_FLUSH, params, "part1")
+                                selectEnglishLocale(engine)
+                                engine.speak(script.speakEnglish, TextToSpeech.QUEUE_ADD, params, "final")
+                            } else {
+                                selectEnglishLocale(engine)
+                                engine.speak(script.speakEnglish, TextToSpeech.QUEUE_FLUSH, params, "final")
+                            }
                         }
                     }
                 }
@@ -179,7 +209,9 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
         if (ttsReady) {
             executeSpeak()
         } else {
-            pendingSpeech = executeSpeak
+            synchronized(pendingSpeeches) {
+                pendingSpeeches.add(executeSpeak)
+            }
         }
     }
 
@@ -249,10 +281,24 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
         _state.update { it.copy(history = emptyList()) }
     }
 
-    private fun selectLocale(engine: TextToSpeech, primary: Locale, fallback: Locale) {
-        val result = engine.setLanguage(primary)
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            engine.setLanguage(fallback)
+    private fun selectDevanagariLocale(engine: TextToSpeech): Boolean {
+        val candidates = listOf(Locale("ne", "NP"), Locale("hi", "IN"))
+        for (loc in candidates) {
+            val result = engine.setLanguage(loc)
+            if (result >= TextToSpeech.LANG_AVAILABLE) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun selectEnglishLocale(engine: TextToSpeech) {
+        val candidates = listOf(Locale("en", "IN"), Locale.UK, Locale.US, Locale.ENGLISH)
+        for (loc in candidates) {
+            val result = engine.setLanguage(loc)
+            if (result >= TextToSpeech.LANG_AVAILABLE) {
+                return
+            }
         }
     }
 

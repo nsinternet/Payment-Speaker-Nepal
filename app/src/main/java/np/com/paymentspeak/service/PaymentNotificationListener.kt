@@ -29,18 +29,25 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
 
         private val RECEIVED_KEYWORDS = listOf(
-            "received", "credited", "deposited", "added", "cashback",
-            "loaded", "transferred to your", "प्राप्त", "जम्मा"
+            "received", "receive", "credited", "credit", "cr.", "cr ",
+            "deposited", "deposit", "added", "cashback", "loaded", "refund",
+            "remit", "transferred to your", "प्राप्त", "जम्मा", "आयो"
         )
 
         private val SENT_KEYWORDS = listOf(
-            "sent", "debited", "paid", "payment of", "transferred",
-            "withdrawn", "deducted", "recharged", "topup", "top-up",
-            "पठाइयो", "भुक्तानी", "खर्च"
+            "sent", "send", "debited", "debit", "dr.", "dr ",
+            "paid", "payment", "transferred", "transfer", "withdrawn", "withdraw",
+            "deducted", "recharged", "topup", "top-up", "purchase",
+            "पठाइयो", "भुक्तानी", "खर्च", "गयो"
         )
 
-        private val AMOUNT_PATTERN = Pattern.compile(
-            "(?:NPR|NRs|Rs\\.?|रु\\.?|रू\\.?)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)",
+        private val PREFIX_AMOUNT_PATTERN = Pattern.compile(
+            "(?:NPR|NRs|NRP|Rs|रु|रू)\\.?\\s*:?\\s*([0-9०-९,]+(?:\\.[0-9०-९]{1,2})?)",
+            Pattern.CASE_INSENSITIVE
+        )
+
+        private val SUFFIX_AMOUNT_PATTERN = Pattern.compile(
+            "([0-9०-९,]+(?:\\.[0-9०-९]{1,2})?)\\s*(?:NPR|NRs|NRP|Rs|रु|रू)\\.?",
             Pattern.CASE_INSENSITIVE
         )
 
@@ -58,6 +65,12 @@ class PaymentNotificationListener : NotificationListenerService() {
 
     private var lastSignature: String = ""
     private var lastEventTimeMillis: Long = 0L
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Warm up TTS immediately so the very first incoming notification speaks without delay
+        PaymentSpeechEngine.getInstance(applicationContext)
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val pkg = sbn?.packageName ?: return
@@ -82,11 +95,7 @@ class PaymentNotificationListener : NotificationListenerService() {
 
         if (!isReceived && !isSent) return
 
-        val matcher = AMOUNT_PATTERN.matcher(combined)
-        if (!matcher.find()) return
-
-        val cleanAmount = matcher.group(1)?.replace(",", "") ?: return
-        val amount = cleanAmount.toDoubleOrNull()?.toLong() ?: return
+        val amount = extractAmount(combined) ?: return
         if (amount <= 0L) return
 
         // Avoid duplicate announcements when an app updates the same notification
@@ -103,7 +112,13 @@ class PaymentNotificationListener : NotificationListenerService() {
             PaymentDirection.RECEIVED
         } else if (isSent && !isReceived) {
             PaymentDirection.SENT
-        } else if (lower.contains("received") || lower.contains("credited") || lower.contains("प्राप्त")) {
+        } else if (
+            lower.contains("received") ||
+            lower.contains("credited") ||
+            lower.contains("deposited") ||
+            lower.contains("प्राप्त") ||
+            lower.contains("जम्मा")
+        ) {
             PaymentDirection.RECEIVED
         } else {
             PaymentDirection.SENT
@@ -116,6 +131,31 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
     }
 
+    private fun extractAmount(text: String): Long? {
+        val prefixMatcher = PREFIX_AMOUNT_PATTERN.matcher(text)
+        val raw = if (prefixMatcher.find()) {
+            prefixMatcher.group(1)
+        } else {
+            val suffixMatcher = SUFFIX_AMOUNT_PATTERN.matcher(text)
+            if (suffixMatcher.find()) suffixMatcher.group(1) else null
+        } ?: return null
+
+        val normalized = normalizeDevanagariDigits(raw).replace(",", "")
+        return normalized.toDoubleOrNull()?.toLong()
+    }
+
+    private fun normalizeDevanagariDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            if (ch in '०'..'९') {
+                sb.append(('0'.code + (ch.code - '०'.code)).toChar())
+            } else {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
     private fun inferSourceLabel(pkg: String, lowerText: String): String {
         return when {
             lowerText.contains("esewa") -> "eSewa"
@@ -124,7 +164,7 @@ class PaymentNotificationListener : NotificationListenerService() {
             lowerText.contains("connectips") -> "ConnectIPS"
             lowerText.contains("ime pay") || lowerText.contains("imepay") -> "IME Pay"
             lowerText.contains("nepalpay") -> "NepalPay"
-            pkg.contains("messaging") || pkg.contains("sms") -> "Bank SMS"
+            pkg.contains("messaging") || pkg.contains("sms") || pkg.contains("mms") -> "Bank SMS"
             else -> "Bank Alert"
         }
     }
