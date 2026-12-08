@@ -39,6 +39,12 @@ jobs:
       - name: Build Debug & Release APKs
         run: gradle assembleDebug assembleRelease --no-daemon -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.0.${{ github.run_number }}
 
+      - name: Restore Signing Keystore
+        uses: actions/cache@v4
+        with:
+          path: release-keystore.jks
+          key: android-signing-keystore-v1
+
       - name: Sign Release APK
         run: |
           mkdir -p release-apks
@@ -47,12 +53,14 @@ jobs:
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           SIGNED_APK="release-apks/PaymentSpeakNepal-release.apk"
 
-          keytool -genkeypair -v \
-            -keystore release-keystore.jks \
-            -alias paymentspeak \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass android -keypass android \
-            -dname "CN=Payment Speak Nepal, OU=Mobile, O=PaymentSpeak, L=Kathmandu, C=NP"
+          if [ ! -f release-keystore.jks ]; then
+            keytool -genkeypair -v \
+              -keystore release-keystore.jks \
+              -alias paymentspeak \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Payment Speak Nepal, OU=Mobile, O=PaymentSpeak, L=Kathmandu, C=NP"
+          fi
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
