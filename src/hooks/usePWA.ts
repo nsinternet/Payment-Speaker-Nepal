@@ -78,3 +78,62 @@ export function useOnlineStatus() {
 
   return isOnline;
 }
+
+export interface LatestApkRelease {
+  version: string;
+  downloadUrl: string;
+}
+
+export function useLatestApkRelease() {
+  const [release, setRelease] = useState<LatestApkRelease>({
+    version: 'Latest',
+    downloadUrl: 'https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest',
+  });
+
+  useEffect(() => {
+    let active = true;
+    fetch('https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const tag = typeof data.tag_name === 'string' ? data.tag_name : 'Latest';
+        let apkUrl =
+          typeof data.html_url === 'string'
+            ? data.html_url
+            : 'https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest';
+        if (Array.isArray(data.assets)) {
+          const releaseAsset = data.assets.find(
+            (a: { name?: string; browser_download_url?: string }) =>
+              typeof a?.name === 'string' && a.name.endsWith('-release.apk')
+          );
+          if (releaseAsset?.browser_download_url) {
+            apkUrl = releaseAsset.browser_download_url;
+          }
+        }
+        setRelease({ version: tag, downloadUrl: apkUrl });
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return release;
+}
+
+export function usePWAUpdate() {
+  const [updateReady, setUpdateReady] = useState(false);
+
+  useEffect(() => {
+    const handler = () => setUpdateReady(true);
+    window.addEventListener('psn:pwa-update-ready', handler);
+    return () => window.removeEventListener('psn:pwa-update-ready', handler);
+  }, []);
+
+  const applyUpdate = () => {
+    window.dispatchEvent(new CustomEvent('psn:apply-pwa-update'));
+  };
+
+  return { updateReady, applyUpdate };
+}

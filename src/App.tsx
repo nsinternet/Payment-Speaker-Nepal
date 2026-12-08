@@ -31,6 +31,7 @@ import { announcePaymentVoice, stopSpeaking } from './utils/audioEngine';
 import { AdBanner } from './components/AdBanner';
 import { KotlinProjectViewer } from './components/KotlinProjectViewer';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { useLatestApkRelease, usePWAUpdate } from './hooks/usePWA';
 
 type MobileTab = 'speak' | 'history' | 'kotlin';
 
@@ -96,6 +97,37 @@ export default function App() {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [history, setHistory] = useState<SpokenRecord[]>(loadHistory);
   const [privacyOpen, setPrivacyOpen] = useState<boolean>(false);
+  const latestApk = useLatestApkRelease();
+  const { updateReady, applyUpdate } = usePWAUpdate();
+  const [updateDialogOpen, setUpdateDialogOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (updateReady) {
+      setUpdateDialogOpen(true);
+      return;
+    }
+    if (latestApk.version !== 'Latest') {
+      try {
+        const dismissed = localStorage.getItem('psn_dismissed_apk_tag');
+        if (dismissed !== latestApk.version) {
+          setUpdateDialogOpen(true);
+        }
+      } catch {
+        setUpdateDialogOpen(true);
+      }
+    }
+  }, [updateReady, latestApk.version]);
+
+  const dismissUpdateDialog = () => {
+    setUpdateDialogOpen(false);
+    if (!updateReady && latestApk.version !== 'Latest') {
+      try {
+        localStorage.setItem('psn_dismissed_apk_tag', latestApk.version);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
       return localStorage.getItem('psn_theme_v1') === 'dark';
@@ -831,6 +863,75 @@ export default function App() {
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* App Update Dialog (shown when app opens if an update is available) */}
+      {updateDialogOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={dismissUpdateDialog}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="App update available"
+            className="w-full max-w-xs bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  {updateReady
+                    ? 'Update Available'
+                    : `Update Available (${latestApk.version})`}
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                  {updateReady
+                    ? 'A newer version of Payment Speak Nepal is ready to apply.'
+                    : 'A newer Android APK release is ready with automatic received & sent payment announcements.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissUpdateDialog}
+                aria-label="Dismiss update"
+                className="min-h-[36px] min-w-[36px] -mr-1 -mt-1 rounded-lg flex items-center justify-center text-slate-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={dismissUpdateDialog}
+                className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Later
+              </button>
+              {updateReady ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissUpdateDialog();
+                    applyUpdate();
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#C81E38] text-white text-xs font-semibold flex items-center justify-center"
+                >
+                  <span>Update App</span>
+                </button>
+              ) : (
+                <a
+                  href={latestApk.downloadUrl}
+                  onClick={dismissUpdateDialog}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#C81E38] text-white text-xs font-semibold flex items-center justify-center"
+                >
+                  <span>Update App</span>
+                </a>
+              )}
+            </div>
           </div>
         </div>
       )}

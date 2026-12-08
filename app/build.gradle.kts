@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val appVersionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 4
+val appVersionName = (project.findProperty("APP_VERSION_NAME") as String?) ?: "1.0.4"
+
 android {
     namespace = "np.com.paymentspeak"
     compileSdk = 35
@@ -12,8 +15,8 @@ android {
         applicationId = "np.com.paymentspeak"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     buildTypes {
@@ -38,6 +41,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

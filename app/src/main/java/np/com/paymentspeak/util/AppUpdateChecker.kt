@@ -1,0 +1,178 @@
+package np.com.paymentspeak.util
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class AppUpdateInfo(
+    val latestVersion: String,
+    val apkDownloadUrl: String,
+    val releasePageUrl: String
+)
+
+object AppUpdateChecker {
+
+    private const val LATEST_RELEASE_API =
+        "https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest"
+
+    suspend fun checkForUpdate(currentVersion: String): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL(LATEST_RELEASE_API)
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "PaymentSpeakNepal-Android")
+            }
+
+            if (conn.responseCode !in 200..299) return@withContext null
+
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            val rawTag = json.optString("tag_name").trim()
+            if (rawTag.isBlank()) return@withContext null
+
+            val latestClean = rawTag.removePrefix("v").removePrefix("V")
+            val currentClean = currentVersion.removePrefix("v").removePrefix("V")
+
+            if (compareVersions(latestClean, currentClean) <= 0) {
+                return@withContext null
+            }
+
+            val htmlUrl = json.optString(
+                "html_url",
+                "https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest"
+            )
+            var apkUrl = ""
+            val assets = json.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name")
+                    val download = asset.optString("browser_download_url")
+                    if (name.endsWith("-release.apk", ignoreCase = true) && download.isNotBlank()) {
+                        apkUrl = download
+                        break
+                    }
+                    if (name.endsWith(".apk", ignoreCase = true) && download.isNotBlank()) {
+                        apkUrl = download
+                    }
+                }
+            }
+
+            if (apkUrl.isBlank()) return@withContext null
+
+            AppUpdateInfo(
+                latestVersion = "v$latestClean",
+                apkDownloadUrl = apkUrl,
+                releasePageUrl = htmlUrl
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    suspend fun fetchUpdatePackage(context: Context, apkUrl: String): File? = withContext(Dispatchers.IO) {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val targetFile = File(updatesDir, "payment-speak-update.apk")
+
+        var currentUrl = apkUrl
+        var redirects = 0
+        var conn: HttpURLConnection? = null
+
+        try {
+            while (redirects < 5) {
+                conn?.disconnect()
+                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "PaymentSpeakNepal-Android")
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location") ?: return@withContext null
+                    currentUrl = location
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) return@withContext null
+                break
+            }
+
+            val activeConn = conn ?: return@withContext null
+            activeConn.inputStream.use { input ->
+                FileOutputStream(targetFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+
+            if (targetFile.exists() && targetFile.length() > 100_000L) {
+                targetFile
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    fun canInstallUpdates(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+    }
+
+    fun requestInstallPermission(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun installApk(context: Context, apkFile: File) {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    private fun compareVersions(a: String, b: String): Int {
+        val partsA = a.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val partsB = b.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val maxLen = maxOf(partsA.size, partsB.size)
+        for (i in 0 until maxLen) {
+            val va = partsA.getOrElse(i) { 0 }
+            val vb = partsB.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+}

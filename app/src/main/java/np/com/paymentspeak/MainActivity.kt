@@ -8,8 +8,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,9 +23,12 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -31,9 +37,11 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +55,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.android.gms.ads.MobileAds
@@ -55,6 +66,8 @@ import np.com.paymentspeak.ui.SpeakViewModel
 import np.com.paymentspeak.ui.screens.HistoryScreen
 import np.com.paymentspeak.ui.screens.SpeakScreen
 import np.com.paymentspeak.ui.theme.PaymentSpeakTheme
+import np.com.paymentspeak.util.AppUpdateChecker
+import java.io.File
 
 private enum class BottomTab { SPEAK, HISTORY }
 
@@ -87,7 +100,88 @@ private fun PaymentSpeakApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var activeTab by remember { mutableStateOf(BottomTab.SPEAK) }
+    var updateDismissed by remember { mutableStateOf(false) }
+    var pendingApkFile by remember { mutableStateOf<File?>(null) }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val file = pendingApkFile
+                if (file != null && AppUpdateChecker.canInstallUpdates(context)) {
+                    pendingApkFile = null
+                    updateDismissed = true
+                    AppUpdateChecker.installApk(context, file)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val pendingUpdate = uiState.updateInfo
+    if (pendingUpdate != null && !updateDismissed) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isUpdatingApp) updateDismissed = true
+            },
+            title = {
+                Text(
+                    text = if (uiState.isUpdatingApp) {
+                        "Updating App..."
+                    } else {
+                        "Update Available (${pendingUpdate.latestVersion})"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (uiState.isUpdatingApp) {
+                            "Preparing version ${pendingUpdate.latestVersion}..."
+                        } else {
+                            "A newer version of Payment Speak Nepal is ready."
+                        }
+                    )
+                    if (uiState.isUpdatingApp) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !uiState.isUpdatingApp,
+                    onClick = {
+                        viewModel.startInAppUpdate(
+                            onReadyToInstall = { apkFile ->
+                                if (AppUpdateChecker.canInstallUpdates(context)) {
+                                    updateDismissed = true
+                                    AppUpdateChecker.installApk(context, apkFile)
+                                } else {
+                                    pendingApkFile = apkFile
+                                    AppUpdateChecker.requestInstallPermission(context)
+                                }
+                            },
+                            onFailed = {
+                                updateDismissed = true
+                            }
+                        )
+                    }
+                ) {
+                    Text(if (uiState.isUpdatingApp) "Updating..." else "Update App")
+                }
+            },
+            dismissButton = {
+                if (!uiState.isUpdatingApp) {
+                    TextButton(onClick = { updateDismissed = true }) {
+                        Text("Later")
+                    }
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {

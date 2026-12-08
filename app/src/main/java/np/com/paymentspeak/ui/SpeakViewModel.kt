@@ -8,11 +8,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import np.com.paymentspeak.BuildConfig
 import np.com.paymentspeak.audio.PaymentSpeechEngine
 import np.com.paymentspeak.model.AnnouncementLanguage
 import np.com.paymentspeak.model.PaymentDirection
 import np.com.paymentspeak.model.SpeakMode
 import np.com.paymentspeak.model.SpokenPaymentRecord
+import np.com.paymentspeak.util.AppUpdateChecker
+import np.com.paymentspeak.util.AppUpdateInfo
+import java.io.File
 
 data class SpeakUiState(
     val amountInput: String = "500",
@@ -24,7 +29,15 @@ data class SpeakUiState(
     val volume: Float = 0.95f,
     val isSpeaking: Boolean = false,
     val speakingId: String? = null,
-    val history: List<SpokenPaymentRecord> = emptyList()
+    val history: List<SpokenPaymentRecord> = emptyList(),
+    val currentVersion: String = "v${BuildConfig.VERSION_NAME}",
+    val updateInfo: AppUpdateInfo? = null,
+    val isUpdatingApp: Boolean = false
+)
+
+private data class UpdateUiState(
+    val info: AppUpdateInfo? = null,
+    val isUpdating: Boolean = false
 )
 
 class SpeakViewModel(application: Application) : AndroidViewModel(application) {
@@ -33,13 +46,15 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
     private val amountInput = MutableStateFlow("500")
     private val direction = MutableStateFlow(PaymentDirection.RECEIVED)
     private val errorMsg = MutableStateFlow<String?>(null)
+    private val updateState = MutableStateFlow(UpdateUiState())
 
     val uiState: StateFlow<SpeakUiState> = combine(
         amountInput,
         direction,
         errorMsg,
-        engine.state
-    ) { input, dir, err, engineState ->
+        engine.state,
+        updateState
+    ) { input, dir, err, engineState, upd ->
         SpeakUiState(
             amountInput = input,
             direction = dir,
@@ -50,7 +65,10 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
             volume = engineState.volume,
             isSpeaking = engineState.isSpeaking,
             speakingId = engineState.speakingId,
-            history = engineState.history
+            history = engineState.history,
+            currentVersion = "v${BuildConfig.VERSION_NAME}",
+            updateInfo = upd.info,
+            isUpdatingApp = upd.isUpdating
         )
     }.stateIn(
         scope = viewModelScope,
@@ -65,6 +83,32 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
             history = engine.state.value.history
         )
     )
+
+    init {
+        viewModelScope.launch {
+            val result = AppUpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+            updateState.value = UpdateUiState(info = result, isUpdating = false)
+        }
+    }
+
+    fun startInAppUpdate(onReadyToInstall: (File) -> Unit, onFailed: () -> Unit) {
+        val info = updateState.value.info ?: return
+        if (updateState.value.isUpdating) return
+
+        viewModelScope.launch {
+            updateState.value = updateState.value.copy(isUpdating = true)
+            val apkFile = AppUpdateChecker.fetchUpdatePackage(
+                getApplication(),
+                info.apkDownloadUrl
+            )
+            updateState.value = updateState.value.copy(isUpdating = false)
+            if (apkFile != null) {
+                onReadyToInstall(apkFile)
+            } else {
+                onFailed()
+            }
+        }
+    }
 
     fun onAmountInputChange(value: String) {
         amountInput.value = value.filter { ch -> ch.isDigit() }.take(7)
