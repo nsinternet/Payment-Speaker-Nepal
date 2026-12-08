@@ -858,7 +858,7 @@ export default function App() {
                 <strong>Local Data:</strong> Spoken payment history and appearance preferences are stored locally on your device (`localStorage`) and are never uploaded to external servers.
               </p>
               <p>
-                <strong>Advertising:</strong> When deployed with Google AdSense, third-party vendors including Google may use cookies to serve ads based on prior visits. You can manage ad personalization in Google Ads Settings.
+                <strong>Advertising:</strong> Third-party advertising partners may use cookies or scripts to display banner ads. You can manage ad preferences in your browser or device settings.
               </p>
             </div>
             <button

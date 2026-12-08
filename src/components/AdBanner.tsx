@@ -1,10 +1,4 @@
-import React, { useEffect, useRef } from 'react';
-
-declare global {
-  interface Window {
-    adsbygoogle?: Array<Record<string, unknown>>;
-  }
-}
+import React from 'react';
 
 interface AdBannerProps {
   slot?: string;
@@ -12,73 +6,56 @@ interface AdBannerProps {
   className?: string;
 }
 
-function isValidAdSenseClient(clientId?: string): clientId is string {
-  if (!clientId) return false;
-  return /^ca-pub-\d{10,20}$/.test(clientId.trim());
-}
-
-function isValidAdSenseSlot(slotId?: string): slotId is string {
-  if (!slotId) return false;
-  return /^\d{6,16}$/.test(slotId.trim()) && slotId.trim() !== '1234567890';
-}
-
-export const AdBanner: React.FC<AdBannerProps> = ({
-  slot,
-  format = 'auto',
-  className = '',
-}) => {
-  const pushedRef = useRef(false);
-  const clientId = import.meta.env.VITE_ADSENSE_CLIENT as string | undefined;
-  const slotId = (slot ?? (import.meta.env.VITE_ADSENSE_SLOT as string | undefined))?.trim();
-
-  const ready = isValidAdSenseClient(clientId) && isValidAdSenseSlot(slotId);
-
-  useEffect(() => {
-    if (!ready || !clientId) return;
-
-    const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[data-psn-adsense="true"]'
-    );
-
-    if (!existingScript) {
-      const script = document.createElement('script');
-      script.async = true;
-      script.crossOrigin = 'anonymous';
-      script.dataset.psnAdsense = 'true';
-      script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId.trim())}`;
-      document.head.appendChild(script);
-    }
-
-    if (!pushedRef.current) {
-      pushedRef.current = true;
-      try {
-        window.adsbygoogle = window.adsbygoogle || [];
-        window.adsbygoogle.push({});
-      } catch {
-        // AdSense script not yet initialized or blocked by browser extension
+const BANNER_SRC_DOC = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 320px;
+        height: 50px;
+        overflow: hidden;
+        background: transparent;
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
-    }
-  }, [ready, clientId]);
+    </style>
+  </head>
+  <body>
+    <script>
+      atOptions = {
+        'key' : 'e9686d0c944cd36f458466e29a8dc87f',
+        'format' : 'iframe',
+        'height' : 50,
+        'width' : 320,
+        'params' : {}
+      };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/e9686d0c944cd36f458466e29a8dc87f"></script>
+  </body>
+</html>`;
 
-  if (!ready || !clientId || !slotId) {
-    return null;
-  }
-
+export const AdBanner: React.FC<AdBannerProps> = ({ className = '' }) => {
   return (
     <aside
-      aria-label="Advertisement"
-      className={`w-full rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 px-3 py-2.5 overflow-hidden ${className}`}
+      aria-label="Sponsored banner"
+      className={`w-full rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 px-3 py-2 flex flex-col items-center justify-center overflow-hidden ${className}`}
     >
-      <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 text-center mb-1.5">
-        Advertisement
-      </p>
-      <ins
-        className="adsbygoogle block w-full min-h-[60px]"
-        data-ad-client={clientId.trim()}
-        data-ad-slot={slotId}
-        data-ad-format={format}
-        data-full-width-responsive="true"
-      />
+      <div className="w-[320px] max-w-full h-[50px] flex items-center justify-center overflow-hidden">
+        <iframe
+          title="Sponsored advertisement"
+          srcDoc={BANNER_SRC_DOC}
+          width={320}
+          height={50}
+          scrolling="no"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-forms"
+          className="border-0 w-[320px] h-[50px] overflow-hidden block"
+        />
+      </div>
     </aside>
   );
 };
