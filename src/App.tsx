@@ -258,9 +258,11 @@ export default function App() {
       {/* Mobile Top App Bar (52px compact sticky header) */}
       <header className="sticky top-0 z-30 h-[52px] px-4 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#C81E38] text-white flex items-center justify-center shrink-0">
-            <Volume2 className="w-3.5 h-3.5" />
-          </div>
+          <img
+            src="/assets/aistudio/file_000000007e1c8210ba77ce88195bd71d_5e591c9d.png"
+            alt="Payment Speak Nepal icon"
+            className="w-8 h-8 rounded-lg object-cover shrink-0"
+          />
           <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
             Payment Speak
           </h1>
