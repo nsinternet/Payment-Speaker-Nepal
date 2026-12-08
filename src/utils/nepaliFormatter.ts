@@ -208,7 +208,8 @@ export function buildAnnouncementScript(
   amount: number,
   channelMeta: ChannelMeta,
   payerName: string,
-  settings: Pick<VoiceSettings, 'includeChannel' | 'includePayerName' | 'includeThankYou'>
+  settings: Pick<VoiceSettings, 'includeChannel' | 'includePayerName' | 'includeThankYou'>,
+  direction: 'received' | 'sent' = 'received'
 ): BuiltAnnouncement {
   const wholeAmount = Math.round(amount);
   const nepWords = numberToNepaliWords(wholeAmount);
@@ -216,17 +217,21 @@ export function buildAnnouncementScript(
   const enWords = numberToEnglishWords(wholeAmount);
 
   const nepDisplayDigits = toDevanagariDigits(formatNepaliNumber(wholeAmount));
+  const isSent = direction === 'sent';
+  const nepVerb = isSent ? 'पठाइयो।' : 'प्राप्त भयो।';
+  const nepPhoneticVerb = isSent ? 'pathaaiyo.' : 'praapta bhayo.';
+  const enVerb = isSent ? 'sent' : 'received';
 
   // Display Nepali (clean Devanagari banner)
   const displayNepParts: string[] = [];
   if (settings.includeChannel) {
-    displayNepParts.push(`${channelMeta.nepaliLabel} बाट`);
+    displayNepParts.push(isSent ? `${channelMeta.nepaliLabel} बाट` : `${channelMeta.nepaliLabel} बाट`);
   }
-  displayNepParts.push(`रु. ${nepDisplayDigits} प्राप्त भयो।`);
+  displayNepParts.push(`रु. ${nepDisplayDigits} ${nepVerb}`);
   if (settings.includePayerName && payerName.trim()) {
     displayNepParts.push(`(${payerName.trim()})`);
   }
-  if (settings.includeThankYou) {
+  if (!isSent && settings.includeThankYou) {
     displayNepParts.push('धन्यवाद!');
   }
 
@@ -235,11 +240,11 @@ export function buildAnnouncementScript(
   if (settings.includeChannel) {
     speakNepParts.push(`${channelMeta.nepaliLabel} बाट`);
   }
-  speakNepParts.push(`रुपैयाँ ${nepWords} प्राप्त भयो।`);
+  speakNepParts.push(`रुपैयाँ ${nepWords} ${nepVerb}`);
   if (settings.includePayerName && payerName.trim()) {
-    speakNepParts.push(`${payerName.trim()} बाट।`);
+    speakNepParts.push(isSent ? `${payerName.trim()} लाई।` : `${payerName.trim()} बाट।`);
   }
-  if (settings.includeThankYou) {
+  if (!isSent && settings.includeThankYou) {
     speakNepParts.push('धन्यवाद।');
   }
 
@@ -248,27 +253,29 @@ export function buildAnnouncementScript(
   if (settings.includeChannel) {
     phoneticParts.push(`${channelMeta.phoneticNepali} baata`);
   }
-  phoneticParts.push(`rupayaa ${nepPhonetic} praapta bhayo.`);
+  phoneticParts.push(`rupayaa ${nepPhonetic} ${nepPhoneticVerb}`);
   if (settings.includePayerName && payerName.trim()) {
-    phoneticParts.push(`${payerName.trim()} baata.`);
+    phoneticParts.push(isSent ? `${payerName.trim()} laai.` : `${payerName.trim()} baata.`);
   }
-  if (settings.includeThankYou) {
+  if (!isSent && settings.includeThankYou) {
     phoneticParts.push('Dhanyabaad.');
   }
 
   // English announcement
-  const enDisplayParts: string[] = [`Rs. ${formatNepaliNumber(wholeAmount)} received`];
-  const enSpeakParts: string[] = [`Rupees ${enWords} received`];
+  const enDisplayParts: string[] = [`Rs. ${formatNepaliNumber(wholeAmount)} ${enVerb}`];
+  const enSpeakParts: string[] = [`Rupees ${enWords} ${enVerb}`];
   if (settings.includeChannel) {
     enDisplayParts.push(`via ${channelMeta.label}`);
     enSpeakParts.push(`via ${channelMeta.label}`);
   }
   if (settings.includePayerName && payerName.trim()) {
-    enDisplayParts.push(`from ${payerName.trim()}`);
-    enSpeakParts.push(`from ${payerName.trim()}`);
+    const prep = isSent ? 'to' : 'from';
+    enDisplayParts.push(`${prep} ${payerName.trim()}`);
+    enSpeakParts.push(`${prep} ${payerName.trim()}`);
   }
-  const displayEnglish = `${enDisplayParts.join(' ')}.${settings.includeThankYou ? ' Thank you.' : ''}`;
-  const speakEnglish = `${enSpeakParts.join(' ')}.${settings.includeThankYou ? ' Thank you.' : ''}`;
+  const addThanks = !isSent && settings.includeThankYou;
+  const displayEnglish = `${enDisplayParts.join(' ')}.${addThanks ? ' Thank you.' : ''}`;
+  const speakEnglish = `${enSpeakParts.join(' ')}.${addThanks ? ' Thank you.' : ''}`;
 
   return {
     displayNepali: displayNepParts.join(' '),

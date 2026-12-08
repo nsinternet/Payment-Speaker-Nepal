@@ -11,9 +11,15 @@ enum class SpeakMode(val label: String) {
     CHIME_AND_SPEAK("Chime + Speak")
 }
 
+enum class PaymentDirection(val label: String) {
+    RECEIVED("Received"),
+    SENT("Sent")
+}
+
 data class SpokenPaymentRecord(
     val id: String,
     val amount: Long,
+    val direction: PaymentDirection,
     val sourceApp: String,
     val nepaliText: String,
     val englishText: String,

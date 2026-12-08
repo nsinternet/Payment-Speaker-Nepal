@@ -11,8 +11,14 @@ import {
   Mic,
   X,
   Code2,
+  BellRing,
 } from 'lucide-react';
-import { AnnouncementLanguage, ChimeProfile, VoiceSettings } from './types';
+import {
+  AnnouncementLanguage,
+  ChimeProfile,
+  PaymentDirection,
+  VoiceSettings,
+} from './types';
 import { PAYMENT_CHANNELS } from './data/initialData';
 import {
   buildAnnouncementScript,
@@ -56,6 +62,8 @@ const DEFAULT_SPEAK_SETTINGS: VoiceSettings = {
 interface SpokenRecord {
   id: string;
   amount: number;
+  direction: PaymentDirection;
+  sourceApp: string;
   nepaliText: string;
   englishText: string;
   timestamp: string;
@@ -66,7 +74,12 @@ function loadHistory(): SpokenRecord[] {
     const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => ({
+      ...item,
+      direction: item?.direction === 'sent' ? 'sent' : 'received',
+      sourceApp: typeof item?.sourceApp === 'string' ? item.sourceApp : 'Manual',
+    }));
   } catch {
     return [];
   }
@@ -75,6 +88,7 @@ function loadHistory(): SpokenRecord[] {
 export default function App() {
   const [activeTab, setActiveTab] = useState<MobileTab>('speak');
   const [amountInput, setAmountInput] = useState<string>('500');
+  const [direction, setDirection] = useState<PaymentDirection>('received');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(DEFAULT_SPEAK_SETTINGS);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
@@ -114,9 +128,20 @@ export default function App() {
   const channelMeta = getChannelById(PAYMENT_CHANNELS, 'esewa');
 
   const playVoiceForAmount = useCallback(
-    (amount: number, recordId: string, overrideSettings?: VoiceSettings) => {
+    (
+      amount: number,
+      paymentDirection: PaymentDirection,
+      recordId: string,
+      overrideSettings?: VoiceSettings
+    ) => {
       const cfg = overrideSettings ?? voiceSettings;
-      const script = buildAnnouncementScript(amount, channelMeta, '', cfg);
+      const script = buildAnnouncementScript(
+        amount,
+        channelMeta,
+        '',
+        cfg,
+        paymentDirection
+      );
 
       if (!cfg.enabled) {
         return;
@@ -137,20 +162,32 @@ export default function App() {
   );
 
   const recordAndSpeakPayment = useCallback(
-    (amount: number) => {
-      const script = buildAnnouncementScript(amount, channelMeta, '', voiceSettings);
+    (
+      amount: number,
+      paymentDirection: PaymentDirection = direction,
+      sourceApp = 'Manual'
+    ) => {
+      const script = buildAnnouncementScript(
+        amount,
+        channelMeta,
+        '',
+        voiceSettings,
+        paymentDirection
+      );
       const entry: SpokenRecord = {
         id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         amount,
+        direction: paymentDirection,
+        sourceApp,
         nepaliText: script.displayNepali,
         englishText: script.displayEnglish,
         timestamp: new Date().toISOString(),
       };
 
       setHistory((prev) => [entry, ...prev].slice(0, 100));
-      playVoiceForAmount(amount, entry.id);
+      playVoiceForAmount(amount, paymentDirection, entry.id);
     },
-    [channelMeta, voiceSettings, playVoiceForAmount]
+    [channelMeta, direction, voiceSettings, playVoiceForAmount]
   );
 
   const handlePaymentSubmit = (e: React.FormEvent) => {
@@ -166,7 +203,7 @@ export default function App() {
       return;
     }
     setErrorMsg('');
-    recordAndSpeakPayment(Math.round(numeric));
+    recordAndSpeakPayment(Math.round(numeric), direction, 'Manual');
   };
 
   const handleStop = () => {
@@ -179,7 +216,7 @@ export default function App() {
     const next = { ...voiceSettings, language };
     setVoiceSettings(next);
     if (history[0] && next.enabled) {
-      playVoiceForAmount(history[0].amount, history[0].id, next);
+      playVoiceForAmount(history[0].amount, history[0].direction, history[0].id, next);
     }
   };
 
@@ -203,12 +240,14 @@ export default function App() {
       : null;
 
   const lastRecord = history[0] ?? null;
+  const previewDirection: PaymentDirection = lastRecord?.direction ?? direction;
 
   const previewScript = buildAnnouncementScript(
     lastRecord?.amount ?? validPreviewAmount ?? 500,
     channelMeta,
     '',
-    voiceSettings
+    voiceSettings,
+    previewDirection
   );
 
   const displayAmount = lastRecord?.amount ?? validPreviewAmount ?? 0;
@@ -272,6 +311,48 @@ export default function App() {
       <main className="flex-1 flex flex-col px-4 pt-4 pb-20 gap-4">
         {activeTab === 'speak' ? (
           <div className="flex-1 flex flex-col justify-between gap-4">
+            {/* Auto-Speak Notification Listener Preview & Simulator */}
+            <section
+              aria-label="Notification Auto-Speak"
+              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 flex flex-col gap-2.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <BellRing className="w-4 h-4 text-[#C81E38] dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Auto-Speak Received & Sent Alerts
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                    Android APK automatically speaks eSewa, Fonepay, Khalti & bank notifications. Test both alerts below:
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirection('received');
+                    setAmountInput('500');
+                    recordAndSpeakPayment(500, 'received', 'eSewa Alert');
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap active:scale-[0.98] transition-transform"
+                >
+                  Alert: +Rs. 500
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirection('sent');
+                    setAmountInput('250');
+                    recordAndSpeakPayment(250, 'sent', 'Fonepay Alert');
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-[#C81E38] dark:text-rose-300 text-xs font-semibold whitespace-nowrap active:scale-[0.98] transition-transform"
+                >
+                  Alert: -Rs. 250
+                </button>
+              </div>
+            </section>
+
             {/* Stretch Zone: Live Voice Status & Spoken Phrase */}
             <section
               aria-label="Live Voice Display"
@@ -281,16 +362,24 @@ export default function App() {
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                     {isSpeaking
-                      ? 'Speaking aloud'
+                      ? `Speaking ${previewDirection} alert`
                       : lastRecord
-                        ? 'Last spoken payment'
+                        ? `Last ${lastRecord.direction} · ${lastRecord.sourceApp}`
                         : 'Ready to speak'}
                   </p>
-                  <div className="text-4xl font-bold tracking-tight font-mono-tabular text-slate-900 dark:text-white mt-1">
+                  <div
+                    className={`text-4xl font-bold tracking-tight font-mono-tabular mt-1 ${
+                      displayAmount > 0
+                        ? previewDirection === 'sent'
+                          ? 'text-[#C81E38] dark:text-rose-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
                     {displayAmount > 0
-                      ? formatNPR(displayAmount, {
+                      ? `${previewDirection === 'sent' ? '-' : '+'}${formatNPR(displayAmount, {
                           useDevanagari: voiceSettings.language === 'nepali',
-                        })
+                        })}`
                       : 'Rs. 0'}
                   </div>
                 </div>
@@ -342,7 +431,13 @@ export default function App() {
                   lastRecord && (
                     <button
                       type="button"
-                      onClick={() => playVoiceForAmount(lastRecord.amount, lastRecord.id)}
+                      onClick={() =>
+                        playVoiceForAmount(
+                          lastRecord.amount,
+                          lastRecord.direction,
+                          lastRecord.id
+                        )
+                      }
                       aria-label="Replay last payment"
                       className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-transform shrink-0"
                     >
@@ -415,12 +510,44 @@ export default function App() {
               className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4"
             >
               <div>
-                <label
-                  htmlFor="mobile-payment-amount"
-                  className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
-                >
-                  Payment Amount (NPR)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <label
+                    htmlFor="mobile-payment-amount"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+                  >
+                    Payment Amount (NPR)
+                  </label>
+
+                  <div
+                    role="group"
+                    aria-label="Payment direction"
+                    className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800"
+                  >
+                    {(
+                      [
+                        { id: 'received', label: 'Received' },
+                        { id: 'sent', label: 'Sent' },
+                      ] as Array<{ id: PaymentDirection; label: string }>
+                    ).map((dir) => {
+                      const active = direction === dir.id;
+                      return (
+                        <button
+                          key={dir.id}
+                          type="button"
+                          onClick={() => setDirection(dir.id)}
+                          className={`min-h-[30px] px-3 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {dir.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-base font-semibold text-slate-400 select-none">
                     Rs.
@@ -457,7 +584,7 @@ export default function App() {
                         onClick={() => {
                           setAmountInput(String(amt));
                           setErrorMsg('');
-                          recordAndSpeakPayment(amt);
+                          recordAndSpeakPayment(amt, direction, 'Manual');
                         }}
                         className={`min-h-[46px] px-3 py-2 rounded-xl text-sm font-semibold font-mono-tabular border active:scale-[0.97] transition-all whitespace-nowrap ${
                           selected
@@ -477,7 +604,7 @@ export default function App() {
                 className="w-full min-h-[54px] px-6 py-3.5 rounded-xl bg-[#C81E38] active:bg-[#AD1930] active:scale-[0.98] text-white font-semibold text-base flex items-center justify-center gap-2.5 transition-transform whitespace-nowrap"
               >
                 <Volume2 className="w-5 h-5 shrink-0" />
-                <span>Speak Payment</span>
+                <span>{direction === 'sent' ? 'Speak Sent' : 'Speak Received'}</span>
               </button>
             </form>
           </div>
@@ -532,6 +659,7 @@ export default function App() {
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 overflow-y-auto">
                   {history.map((item) => {
                     const rowSpeaking = isSpeaking && speakingId === item.id;
+                    const isSent = item.direction === 'sent';
                     return (
                       <li
                         key={item.id}
@@ -540,13 +668,21 @@ export default function App() {
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline gap-2">
-                            <span className="text-base font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400">
-                              +{formatNPR(item.amount, {
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <span
+                              className={`text-base font-bold font-mono-tabular ${
+                                isSent
+                                  ? 'text-[#C81E38] dark:text-rose-400'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                              }`}
+                            >
+                              {isSent ? '-' : '+'}
+                              {formatNPR(item.amount, {
                                 useDevanagari: voiceSettings.language === 'nepali',
                               })}
                             </span>
                             <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                              {isSent ? 'Sent' : 'Received'} · {item.sourceApp} ·{' '}
                               {formatRelativeTime(item.timestamp)} · {formatClockTime(item.timestamp)}
                             </span>
                           </div>
@@ -559,7 +695,9 @@ export default function App() {
 
                         <button
                           type="button"
-                          onClick={() => playVoiceForAmount(item.amount, item.id)}
+                          onClick={() =>
+                            playVoiceForAmount(item.amount, item.direction, item.id)
+                          }
                           aria-label={`Replay ${formatNPR(item.amount)}`}
                           className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center active:scale-95 transition-all shrink-0 ${
                             rowSpeaking

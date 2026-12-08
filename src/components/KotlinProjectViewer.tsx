@@ -6,6 +6,7 @@ import speakScreenKt from '../../app/src/main/java/np/com/paymentspeak/ui/screen
 import historyScreenKt from '../../app/src/main/java/np/com/paymentspeak/ui/screens/HistoryScreen.kt?raw';
 import speakViewModelKt from '../../app/src/main/java/np/com/paymentspeak/ui/SpeakViewModel.kt?raw';
 import nepaliWordsKt from '../../app/src/main/java/np/com/paymentspeak/util/NepaliNumberWords.kt?raw';
+import speechEngineKt from '../../app/src/main/java/np/com/paymentspeak/audio/PaymentSpeechEngine.kt?raw';
 import listenerKt from '../../app/src/main/java/np/com/paymentspeak/service/PaymentNotificationListener.kt?raw';
 import adMobBannerKt from '../../app/src/main/java/np/com/paymentspeak/ui/components/AdMobBanner.kt?raw';
 import themeKt from '../../app/src/main/java/np/com/paymentspeak/ui/theme/Theme.kt?raw';
@@ -44,6 +45,12 @@ const ANDROID_FILES: AndroidSourceFile[] = [
     label: 'SpeakViewModel.kt',
     path: 'app/src/main/java/np/com/paymentspeak/ui/SpeakViewModel.kt',
     content: speakViewModelKt,
+  },
+  {
+    id: 'engine',
+    label: 'PaymentSpeechEngine.kt',
+    path: 'app/src/main/java/np/com/paymentspeak/audio/PaymentSpeechEngine.kt',
+    content: speechEngineKt,
   },
   {
     id: 'listener',

@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -192,10 +191,11 @@ private fun PaymentSpeakApp(
             BottomTab.SPEAK -> SpeakScreen(
                 uiState = uiState,
                 onAmountChange = viewModel::onAmountInputChange,
+                onDirectionChange = viewModel::setDirection,
                 onPresetTap = { amt -> viewModel.recordAndSpeak(amt) },
                 onSpeakSubmit = viewModel::submitAmount,
                 onReplayLast = {
-                    uiState.history.firstOrNull()?.let { viewModel.speakAmount(it.amount, it.id) }
+                    uiState.history.firstOrNull()?.let { viewModel.speakAmount(it.amount, it.direction, it.id) }
                 },
                 onStopSpeaking = viewModel::stopSpeaking,
                 onToggleSpeaker = viewModel::toggleSpeaker,
@@ -206,7 +206,7 @@ private fun PaymentSpeakApp(
 
             BottomTab.HISTORY -> HistoryScreen(
                 uiState = uiState,
-                onReplayItem = { item -> viewModel.speakAmount(item.amount, item.id) },
+                onReplayItem = { item -> viewModel.speakAmount(item.amount, item.direction, item.id) },
                 onClearHistory = viewModel::clearHistory,
                 onGoToSpeak = { activeTab = BottomTab.SPEAK },
                 modifier = Modifier.padding(innerPadding)

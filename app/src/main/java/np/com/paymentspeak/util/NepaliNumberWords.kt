@@ -157,16 +157,30 @@ object NepaliNumberWords {
         val speakEnglish: String
     )
 
-    fun buildScript(amount: Long): SpeechScript {
+    fun buildScript(
+        amount: Long,
+        direction: np.com.paymentspeak.model.PaymentDirection = np.com.paymentspeak.model.PaymentDirection.RECEIVED
+    ): SpeechScript {
         val nepDigits = toDevanagariDigits(formatNepaliComma(amount))
         val nepWords = toNepaliWords(amount)
         val enWords = toEnglishWords(amount)
-        return SpeechScript(
-            displayNepali = "रु. $nepDigits प्राप्त भयो। धन्यवाद!",
-            displayEnglish = "Rs. ${formatNepaliComma(amount)} received. Thank you.",
-            speakNepali = "रुपैयाँ $nepWords प्राप्त भयो। धन्यवाद।",
-            speakEnglish = "Rupees $enWords received. Thank you."
-        )
+        val isSent = direction == np.com.paymentspeak.model.PaymentDirection.SENT
+
+        return if (isSent) {
+            SpeechScript(
+                displayNepali = "रु. $nepDigits पठाइयो।",
+                displayEnglish = "Rs. ${formatNepaliComma(amount)} sent.",
+                speakNepali = "रुपैयाँ $nepWords पठाइयो।",
+                speakEnglish = "Rupees $enWords sent."
+            )
+        } else {
+            SpeechScript(
+                displayNepali = "रु. $nepDigits प्राप्त भयो। धन्यवाद!",
+                displayEnglish = "Rs. ${formatNepaliComma(amount)} received. Thank you.",
+                speakNepali = "रुपैयाँ $nepWords प्राप्त भयो। धन्यवाद।",
+                speakEnglish = "Rupees $enWords received. Thank you."
+            )
+        }
     }
 
     fun formatTime(timestampMillis: Long): String {

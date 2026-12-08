@@ -1,5 +1,7 @@
 package np.com.paymentspeak.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -27,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -36,24 +39,36 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import np.com.paymentspeak.model.AnnouncementLanguage
-import np.com.paymentspeak.model.SpeakMode
+import np.com.paymentspeak.model.PaymentDirection
 import np.com.paymentspeak.ui.SpeakUiState
 import np.com.paymentspeak.ui.components.AdMobBanner
 import np.com.paymentspeak.ui.theme.EmeraldPositive
@@ -66,6 +81,7 @@ private val WAVE_HEIGHTS = listOf(0.38f, 0.72f, 0.95f, 0.52f, 0.88f, 0.64f, 0.96
 fun SpeakScreen(
     uiState: SpeakUiState,
     onAmountChange: (String) -> Unit,
+    onDirectionChange: (PaymentDirection) -> Unit,
     onPresetTap: (Long) -> Unit,
     onSpeakSubmit: () -> Unit,
     onReplayLast: () -> Unit,
@@ -75,9 +91,31 @@ fun SpeakScreen(
     onVolumeChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var listenerEnabled by remember {
+        mutableStateOf(
+            NotificationManagerCompat.getEnabledListenerPackages(context)
+                .contains(context.packageName)
+        )
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                listenerEnabled = NotificationManagerCompat
+                    .getEnabledListenerPackages(context)
+                    .contains(context.packageName)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val lastRecord = uiState.history.firstOrNull()
     val previewAmount = lastRecord?.amount ?: uiState.amountInput.toLongOrNull()?.takeIf { it > 0 } ?: 500L
-    val script = NepaliNumberWords.buildScript(previewAmount)
+    val previewDirection = lastRecord?.direction ?: uiState.direction
+    val script = NepaliNumberWords.buildScript(previewAmount, previewDirection)
     val displayAmount = lastRecord?.amount ?: uiState.amountInput.toLongOrNull()?.takeIf { it > 0 } ?: 0L
 
     Column(
@@ -87,6 +125,68 @@ fun SpeakScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Notification Auto-Speak Status Card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (listenerEnabled) EmeraldPositive else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = if (listenerEnabled) {
+                                "Auto-Speak Active"
+                            } else {
+                                "Enable Auto-Speak Alerts"
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (listenerEnabled) {
+                                "Speaks received & sent wallet or bank alerts"
+                            } else {
+                                "Allow notification access to speak money received & sent"
+                            },
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (!listenerEnabled) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("Enable", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
         // Live Voice Display Card
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -105,27 +205,42 @@ fun SpeakScreen(
                     Column {
                         Text(
                             text = when {
-                                uiState.isSpeaking -> "Speaking aloud"
-                                lastRecord != null -> "Last spoken payment"
+                                uiState.isSpeaking -> "Speaking ${previewDirection.label.lowercase()} alert"
+                                lastRecord != null -> "Last ${lastRecord.direction.label.lowercase()} · ${lastRecord.sourceApp}"
                                 else -> "Ready to speak"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val prefix = if (displayAmount > 0L) {
+                            if (previewDirection == PaymentDirection.SENT) "-" else "+"
+                        } else {
+                            ""
+                        }
                         Text(
                             text = if (displayAmount > 0L) {
-                                NepaliNumberWords.formatNpr(
-                                    displayAmount,
-                                    useDevanagari = uiState.language == AnnouncementLanguage.NEPALI
-                                )
+                                "$prefix${
+                                    NepaliNumberWords.formatNpr(
+                                        displayAmount,
+                                        useDevanagari = uiState.language == AnnouncementLanguage.NEPALI
+                                    )
+                                }"
                             } else {
                                 "Rs. 0"
                             },
                             fontSize = 34.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = if (displayAmount > 0L) {
+                                if (previewDirection == PaymentDirection.SENT) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    EmeraldPositive
+                                }
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
                         )
                     }
 
@@ -264,11 +379,38 @@ fun SpeakScreen(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Payment Amount (NPR)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Payment Amount (NPR)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    SingleChoiceSegmentedButtonRow {
+                        PaymentDirection.entries.forEachIndexed { idx, dir ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = idx,
+                                    count = PaymentDirection.entries.size
+                                ),
+                                selected = uiState.direction == dir,
+                                onClick = { onDirectionChange(dir) },
+                                label = {
+                                    Text(
+                                        text = dir.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = uiState.amountInput,
@@ -352,7 +494,11 @@ fun SpeakScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Speak Payment",
+                        text = if (uiState.direction == PaymentDirection.SENT) {
+                            "Speak Sent"
+                        } else {
+                            "Speak Received"
+                        },
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )

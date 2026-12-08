@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import np.com.paymentspeak.model.AnnouncementLanguage
+import np.com.paymentspeak.model.PaymentDirection
 import np.com.paymentspeak.model.SpokenPaymentRecord
 import np.com.paymentspeak.ui.SpeakUiState
 import np.com.paymentspeak.ui.components.AdMobBanner
@@ -135,6 +136,7 @@ fun HistoryScreen(
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         items(uiState.history, key = { it.id }) { item ->
                             val isRowSpeaking = uiState.isSpeaking && uiState.speakingId == item.id
+                            val isSent = item.direction == PaymentDirection.SENT
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -151,7 +153,7 @@ fun HistoryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = "+${
+                                            text = "${if (isSent) "-" else "+"}${
                                                 NepaliNumberWords.formatNpr(
                                                     item.amount,
                                                     useDevanagari = uiState.language == AnnouncementLanguage.NEPALI
@@ -160,10 +162,10 @@ fun HistoryScreen(
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = FontFamily.Monospace,
-                                            color = EmeraldPositive
+                                            color = if (isSent) MaterialTheme.colorScheme.primary else EmeraldPositive
                                         )
                                         Text(
-                                            text = "${item.sourceApp} · ${NepaliNumberWords.formatTime(item.timestampMillis)}",
+                                            text = "${item.direction.label} · ${item.sourceApp} · ${NepaliNumberWords.formatTime(item.timestampMillis)}",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,

@@ -12,6 +12,8 @@ export type ChimeProfile = 'classic' | 'bell' | 'digital' | 'silent';
 
 export type NavTab = 'home' | 'payments' | 'qr' | 'settings';
 
+export type PaymentDirection = 'received' | 'sent';
+
 export interface PaymentTransaction {
   id: string;
   referenceId: string;
