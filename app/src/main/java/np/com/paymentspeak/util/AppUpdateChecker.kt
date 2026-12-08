@@ -2,6 +2,9 @@ package np.com.paymentspeak.util
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -13,6 +16,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class AppUpdateInfo(
     val latestVersion: String,
@@ -150,6 +154,43 @@ object AppUpdateChecker {
         }
     }
 
+    fun hasSignatureConflict(context: Context, apkFile: File): Boolean {
+        return try {
+            val pm = context.packageManager
+            val flags = certLookupFlags()
+            @Suppress("DEPRECATION")
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            @Suppress("DEPRECATION")
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+
+            val installedHashes = extractCertHashes(installedInfo)
+            val archiveHashes = extractCertHashes(archiveInfo)
+
+            installedHashes.isNotEmpty() &&
+                archiveHashes.isNotEmpty() &&
+                installedHashes.intersect(archiveHashes).isEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openReleasePage(context: Context, url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    fun uninstallCurrentApp(context: Context) {
+        val intent = Intent(
+            Intent.ACTION_DELETE,
+            Uri.parse("package:${context.packageName}")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
     fun installApk(context: Context, apkFile: File) {
         val uri = FileProvider.getUriForFile(
             context,
@@ -162,6 +203,40 @@ object AppUpdateChecker {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun certLookupFlags(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractCertHashes(info: PackageInfo?): Set<String> {
+        if (info == null) return emptySet()
+        val sigs: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            val modern = signingInfo?.apkContentsSigners
+                ?.takeIf { it.isNotEmpty() }
+                ?: signingInfo?.signingCertificateHistory
+            if (modern != null && modern.isNotEmpty()) modern else info.signatures
+        } else {
+            info.signatures
+        }
+        if (sigs.isNullOrEmpty()) return emptySet()
+        return sigs.mapNotNull { sha256Hex(it.toByteArray()) }.toSet()
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String? {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            digest.joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun compareVersions(a: String, b: String): Int {

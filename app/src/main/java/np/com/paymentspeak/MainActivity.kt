@@ -71,6 +71,7 @@ import np.com.paymentspeak.ui.screens.HistoryScreen
 import np.com.paymentspeak.ui.screens.SpeakScreen
 import np.com.paymentspeak.ui.theme.PaymentSpeakTheme
 import np.com.paymentspeak.util.AppUpdateChecker
+import np.com.paymentspeak.util.AppUpdateInfo
 import java.io.File
 
 private enum class BottomTab { SPEAK, HISTORY }
@@ -106,6 +107,7 @@ private fun PaymentSpeakApp(
     var activeTab by remember { mutableStateOf(BottomTab.SPEAK) }
     var updateDismissed by remember { mutableStateOf(false) }
     var pendingApkFile by remember { mutableStateOf<File?>(null) }
+    var signatureConflictInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -116,7 +118,11 @@ private fun PaymentSpeakApp(
                 if (file != null && AppUpdateChecker.canInstallUpdates(context)) {
                     pendingApkFile = null
                     updateDismissed = true
-                    AppUpdateChecker.installApk(context, file)
+                    if (AppUpdateChecker.hasSignatureConflict(context, file)) {
+                        signatureConflictInfo = uiState.updateInfo
+                    } else {
+                        AppUpdateChecker.installApk(context, file)
+                    }
                 }
             }
         }
@@ -124,8 +130,45 @@ private fun PaymentSpeakApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val conflictUpdate = signatureConflictInfo
     val pendingUpdate = uiState.updateInfo
-    if (pendingUpdate != null && !updateDismissed) {
+    if (conflictUpdate != null) {
+        AlertDialog(
+            onDismissRequest = {
+                signatureConflictInfo = null
+                updateDismissed = true
+            },
+            title = {
+                Text(
+                    text = "Reinstall Required (${conflictUpdate.latestVersion})",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "The currently installed app uses an older signing key, so Android cannot update it directly. Download ${conflictUpdate.latestVersion} first, uninstall the old app once, then install the new APK. Future updates will install automatically."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        AppUpdateChecker.openReleasePage(context, conflictUpdate.apkDownloadUrl)
+                    }
+                ) {
+                    Text("Download APK")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        AppUpdateChecker.uninstallCurrentApp(context)
+                    }
+                ) {
+                    Text("Uninstall Old App")
+                }
+            }
+        )
+    } else if (pendingUpdate != null && !updateDismissed) {
         AlertDialog(
             onDismissRequest = {
                 if (!uiState.isUpdatingApp) updateDismissed = true
@@ -160,7 +203,10 @@ private fun PaymentSpeakApp(
                     onClick = {
                         viewModel.startInAppUpdate(
                             onReadyToInstall = { apkFile ->
-                                if (AppUpdateChecker.canInstallUpdates(context)) {
+                                if (AppUpdateChecker.hasSignatureConflict(context, apkFile)) {
+                                    updateDismissed = true
+                                    signatureConflictInfo = pendingUpdate
+                                } else if (AppUpdateChecker.canInstallUpdates(context)) {
                                     updateDismissed = true
                                     AppUpdateChecker.installApk(context, apkFile)
                                 } else {
