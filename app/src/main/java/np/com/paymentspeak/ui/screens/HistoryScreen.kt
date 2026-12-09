@@ -41,6 +41,7 @@ import np.com.paymentspeak.model.PaymentDirection
 import np.com.paymentspeak.model.SpokenPaymentRecord
 import np.com.paymentspeak.ui.SpeakUiState
 import np.com.paymentspeak.ui.components.AdMobBanner
+import np.com.paymentspeak.ui.components.BannerSize
 import np.com.paymentspeak.ui.theme.EmeraldPositive
 import np.com.paymentspeak.util.NepaliNumberWords
 
@@ -215,6 +216,6 @@ fun HistoryScreen(
             }
         }
 
-        AdMobBanner()
+        AdMobBanner(size = BannerSize.LEADERBOARD_728X90)
     }
 }
