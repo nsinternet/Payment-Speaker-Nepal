@@ -14,53 +14,15 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 enum class BannerSize {
     MOBILE_320X50,
     LEADERBOARD_728X90
 }
-
-private const val MOBILE_BANNER_HTML = """<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        width: 320px;
-        height: 50px;
-        overflow: hidden;
-        background: transparent;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-    </style>
-  </head>
-  <body>
-    <script data-cfasync="false" src="https://abscloud.org/1/e6a7b747f60650c1b9cf3101fa1bf9d6"></script>
-    <script>
-      atOptions = {
-        'key' : 'e9686d0c944cd36f458466e29a8dc87f',
-        'format' : 'iframe',
-        'height' : 50,
-        'width' : 320,
-        'params' : {}
-      };
-    </script>
-    <script data-cfasync="false" src="https://bauval.org/22/e9686d0c944cd36f458466e29a8dc87f"></script>
-    <script data-cfasync="false" src="https://bauval.org/14/95b26ddbc2841e973310d6a3d2a93a66"></script>
-  </body>
-</html>"""
 
 private const val LEADERBOARD_BANNER_HTML = """<!doctype html>
 <html>
@@ -96,37 +58,22 @@ private const val LEADERBOARD_BANNER_HTML = """<!doctype html>
 </html>"""
 
 /**
- * Jetpack Compose WebView banner displaying the configured 320x50 and 728x90 mobile ad scripts.
+ * Jetpack Compose WebView banner displaying the 728x90 responsive ad script.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun AdMobBanner(
     modifier: Modifier = Modifier,
-    size: BannerSize = BannerSize.MOBILE_320X50
+    @Suppress("UNUSED_PARAMETER") size: BannerSize = BannerSize.LEADERBOARD_728X90
 ) {
-    val isLeaderboard = size == BannerSize.LEADERBOARD_728X90
-    val adHtml = if (isLeaderboard) LEADERBOARD_BANNER_HTML else MOBILE_BANNER_HTML
-
     Box(
-        modifier = if (isLeaderboard) {
-            modifier.fillMaxWidth()
-        } else {
-            modifier
-                .fillMaxWidth()
-                .height(54.dp)
-        },
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
         AndroidView(
-            modifier = if (isLeaderboard) {
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(728f / 90f)
-            } else {
-                Modifier
-                    .width(320.dp)
-                    .height(50.dp)
-            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(728f / 90f),
             factory = { context ->
                 WebView(context).apply {
                     layoutParams = ViewGroup.LayoutParams(
@@ -144,10 +91,8 @@ fun AdMobBanner(
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.setSupportMultipleWindows(true)
-                    if (isLeaderboard) {
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                    }
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
 
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
@@ -205,7 +150,7 @@ fun AdMobBanner(
 
                     loadDataWithBaseURL(
                         "https://bauval.org/",
-                        adHtml,
+                        LEADERBOARD_BANNER_HTML,
                         "text/html",
                         "utf-8",
                         null
