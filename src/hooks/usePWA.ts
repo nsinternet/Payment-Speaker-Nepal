@@ -84,10 +84,29 @@ export interface LatestApkRelease {
   downloadUrl: string;
 }
 
+const FALLBACK_RELEASE_URL =
+  'https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest';
+
+function isTrustedGithubUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'github.com' ||
+      host.endsWith('.github.com') ||
+      host.endsWith('.githubusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function useLatestApkRelease() {
   const [release, setRelease] = useState<LatestApkRelease>({
     version: 'Latest',
-    downloadUrl: 'https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest',
+    downloadUrl: FALLBACK_RELEASE_URL,
   });
 
   useEffect(() => {
@@ -96,17 +115,21 @@ export function useLatestApkRelease() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data) return;
-        const tag = typeof data.tag_name === 'string' ? data.tag_name : 'Latest';
-        let apkUrl =
-          typeof data.html_url === 'string'
-            ? data.html_url
-            : 'https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest';
+        const tag =
+          typeof data.tag_name === 'string' && data.tag_name.trim().length <= 32
+            ? data.tag_name.trim()
+            : 'Latest';
+        let apkUrl = isTrustedGithubUrl(data.html_url)
+          ? data.html_url
+          : FALLBACK_RELEASE_URL;
         if (Array.isArray(data.assets)) {
           const releaseAsset = data.assets.find(
             (a: { name?: string; browser_download_url?: string }) =>
-              typeof a?.name === 'string' && a.name.endsWith('-release.apk')
+              typeof a?.name === 'string' &&
+              a.name.endsWith('-release.apk') &&
+              isTrustedGithubUrl(a.browser_download_url)
           );
-          if (releaseAsset?.browser_download_url) {
+          if (releaseAsset?.browser_download_url && isTrustedGithubUrl(releaseAsset.browser_download_url)) {
             apkUrl = releaseAsset.browser_download_url;
           }
         }

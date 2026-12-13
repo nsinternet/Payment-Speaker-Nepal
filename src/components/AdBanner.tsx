@@ -85,7 +85,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
             width={728}
             height={90}
             scrolling="no"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-forms"
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
             className="border-0 block origin-top-left"
             style={{
               width: '728px',

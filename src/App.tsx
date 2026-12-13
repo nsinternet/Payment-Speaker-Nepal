@@ -74,14 +74,31 @@ interface SpokenRecord {
 function loadHistory(): SpokenRecord[] {
   try {
     const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw || raw.length > 200_000) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((item) => ({
-      ...item,
-      direction: item?.direction === 'sent' ? 'sent' : 'received',
-      sourceApp: typeof item?.sourceApp === 'string' ? item.sourceApp : 'Manual',
-    }));
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => {
+        const amount = Number(item.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 9_999_999) return null;
+        const id = typeof item.id === 'string' ? item.id.slice(0, 64) : '';
+        const nepaliText = typeof item.nepaliText === 'string' ? item.nepaliText.slice(0, 240) : '';
+        const englishText = typeof item.englishText === 'string' ? item.englishText.slice(0, 240) : '';
+        const timestamp = typeof item.timestamp === 'string' ? item.timestamp.slice(0, 48) : '';
+        if (!id || !nepaliText || !englishText || !timestamp) return null;
+        return {
+          id,
+          amount: Math.round(amount),
+          direction: item.direction === 'sent' ? ('sent' as const) : ('received' as const),
+          sourceApp: typeof item.sourceApp === 'string' ? item.sourceApp.slice(0, 40) : 'Manual',
+          nepaliText,
+          englishText,
+          timestamp,
+        };
+      })
+      .filter((entry): entry is SpokenRecord => entry !== null)
+      .slice(0, 100);
   } catch {
     return [];
   }
@@ -930,6 +947,8 @@ export default function App() {
               ) : (
                 <a
                   href={latestApk.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   onClick={dismissUpdateDialog}
                   className="min-h-[42px] px-4 rounded-xl bg-[#C81E38] text-white text-xs font-semibold flex items-center justify-center"
                 >

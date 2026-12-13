@@ -42,12 +42,12 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
 
         private val PREFIX_AMOUNT_PATTERN = Pattern.compile(
-            "(?:NPR|NRs|NRP|Rs|रु|रू)\\.?\\s*:?\\s*([0-9०-९,]+(?:\\.[0-9०-९]{1,2})?)",
+            "(?:NPR|NRs|NRP|Rs|रु|रू)\\.?\\s*:?\\s*([0-9०-९,]{1,14}(?:\\.[0-9०-९]{1,2})?)",
             Pattern.CASE_INSENSITIVE
         )
 
         private val SUFFIX_AMOUNT_PATTERN = Pattern.compile(
-            "([0-9०-९,]+(?:\\.[0-9०-९]{1,2})?)\\s*(?:NPR|NRs|NRP|Rs|रु|रू)\\.?",
+            "([0-9०-९,]{1,14}(?:\\.[0-9०-९]{1,2})?)\\s*(?:NPR|NRs|NRP|Rs|रु|रू)\\.?",
             Pattern.CASE_INSENSITIVE
         )
 
@@ -86,7 +86,7 @@ class PaymentNotificationListener : NotificationListenerService() {
             ?.joinToString(" ") { it.toString() }
             .orEmpty()
 
-        val combined = "$title $text $bigText $subText $summaryText $textLines".trim()
+        val combined = "$title $text $bigText $subText $summaryText $textLines".trim().take(600)
         if (combined.isBlank()) return
 
         val lower = combined.lowercase()
@@ -96,7 +96,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         if (!isReceived && !isSent) return
 
         val amount = extractAmount(combined) ?: return
-        if (amount <= 0L) return
+        if (amount !in 1L..9_999_999L) return
 
         // Avoid duplicate announcements when an app updates the same notification
         val signature = "$pkg|$amount|$isReceived|$isSent"

@@ -3,6 +3,7 @@ package np.com.paymentspeak.ui.components
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
@@ -88,7 +89,16 @@ fun AdMobBanner(
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    @Suppress("DEPRECATION")
+                    settings.allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION")
+                    settings.allowUniversalAccessFromFileURLs = false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        settings.safeBrowsingEnabled = true
+                    }
                     settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.setSupportMultipleWindows(true)
                     settings.useWideViewPort = true
@@ -102,7 +112,12 @@ fun AdMobBanner(
                             if (request == null) return false
                             if (!request.isForMainFrame) return false
                             val uri = request.url ?: return true
-                            if (request.hasGesture() && (uri.scheme == "http" || uri.scheme == "https")) {
+                            val scheme = uri.scheme?.lowercase()
+                            if (
+                                request.hasGesture() &&
+                                (scheme == "http" || scheme == "https") &&
+                                !uri.host.isNullOrBlank()
+                            ) {
                                 runCatching {
                                     context.startActivity(
                                         Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -128,7 +143,8 @@ fun AdMobBanner(
                                         request: WebResourceRequest?
                                     ): Boolean {
                                         val uri = request?.url ?: return true
-                                        if (uri.scheme == "http" || uri.scheme == "https") {
+                                        val scheme = uri.scheme?.lowercase()
+                                        if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) {
                                             runCatching {
                                                 view.context.startActivity(
                                                     Intent(Intent.ACTION_VIEW, uri)

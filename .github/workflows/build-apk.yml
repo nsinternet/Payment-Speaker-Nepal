@@ -46,14 +46,16 @@ jobs:
           key: android-signing-keystore-v1
 
       - name: Sign Release APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           mkdir -p release-apks
 
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           SIGNED_APK="release-apks/PaymentSpeakNepal-release.apk"
 
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release-keystore.jks
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > release-keystore.jks
           elif [ ! -f release-keystore.jks ]; then
             keytool -genkeypair -v \
               -keystore release-keystore.jks \

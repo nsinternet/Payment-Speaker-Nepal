@@ -28,6 +28,23 @@ object AppUpdateChecker {
 
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest"
+    private const val FALLBACK_RELEASE_URL =
+        "https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest"
+    private const val MAX_APK_BYTES = 50L * 1024L * 1024L
+
+    private fun isTrustedGithubUrl(rawUrl: String?): Boolean {
+        if (rawUrl.isNullOrBlank()) return false
+        return try {
+            val parsed = URL(rawUrl)
+            if (!parsed.protocol.equals("https", ignoreCase = true)) return false
+            val host = parsed.host.lowercase()
+            host == "github.com" ||
+                host.endsWith(".github.com") ||
+                host.endsWith(".githubusercontent.com")
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     suspend fun checkForUpdate(currentVersion: String): AppUpdateInfo? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
@@ -46,7 +63,7 @@ object AppUpdateChecker {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
             val rawTag = json.optString("tag_name").trim()
-            if (rawTag.isBlank()) return@withContext null
+            if (rawTag.isBlank() || rawTag.length > 32) return@withContext null
 
             val latestClean = rawTag.removePrefix("v").removePrefix("V")
             val currentClean = currentVersion.removePrefix("v").removePrefix("V")
@@ -55,10 +72,9 @@ object AppUpdateChecker {
                 return@withContext null
             }
 
-            val htmlUrl = json.optString(
-                "html_url",
-                "https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest"
-            )
+            val rawHtmlUrl = json.optString("html_url", FALLBACK_RELEASE_URL)
+            val htmlUrl = if (isTrustedGithubUrl(rawHtmlUrl)) rawHtmlUrl else FALLBACK_RELEASE_URL
+
             var apkUrl = ""
             val assets = json.optJSONArray("assets")
             if (assets != null) {
@@ -66,17 +82,18 @@ object AppUpdateChecker {
                     val asset = assets.optJSONObject(i) ?: continue
                     val name = asset.optString("name")
                     val download = asset.optString("browser_download_url")
-                    if (name.endsWith("-release.apk", ignoreCase = true) && download.isNotBlank()) {
+                    if (!isTrustedGithubUrl(download)) continue
+                    if (name.endsWith("-release.apk", ignoreCase = true)) {
                         apkUrl = download
                         break
                     }
-                    if (name.endsWith(".apk", ignoreCase = true) && download.isNotBlank()) {
+                    if (name.endsWith(".apk", ignoreCase = true)) {
                         apkUrl = download
                     }
                 }
             }
 
-            if (apkUrl.isBlank()) return@withContext null
+            if (!isTrustedGithubUrl(apkUrl)) return@withContext null
 
             AppUpdateInfo(
                 latestVersion = "v$latestClean",
@@ -91,18 +108,22 @@ object AppUpdateChecker {
     }
 
     suspend fun fetchUpdatePackage(context: Context, apkUrl: String): File? = withContext(Dispatchers.IO) {
+        if (!isTrustedGithubUrl(apkUrl)) return@withContext null
+
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetFile = File(updatesDir, "payment-speak-update.apk")
 
         var currentUrl = apkUrl
         var redirects = 0
         var conn: HttpURLConnection? = null
+        var readyConnection: HttpURLConnection? = null
 
         try {
             while (redirects < 5) {
+                if (!isTrustedGithubUrl(currentUrl)) return@withContext null
                 conn?.disconnect()
                 conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
+                    instanceFollowRedirects = false
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     setRequestProperty("User-Agent", "PaymentSpeakNepal-Android")
@@ -110,27 +131,47 @@ object AppUpdateChecker {
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location") ?: return@withContext null
-                    currentUrl = location
+                    val resolved = URL(URL(currentUrl), location).toString()
+                    if (!isTrustedGithubUrl(resolved)) return@withContext null
+                    currentUrl = resolved
                     redirects++
                     continue
                 }
                 if (code !in 200..299) return@withContext null
+                readyConnection = conn
                 break
             }
 
-            val activeConn = conn ?: return@withContext null
+            val activeConn = readyConnection ?: return@withContext null
+            var totalBytes = 0L
             activeConn.inputStream.use { input ->
                 FileOutputStream(targetFile).use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        totalBytes += read
+                        if (totalBytes > MAX_APK_BYTES) {
+                            targetFile.delete()
+                            return@withContext null
+                        }
+                        output.write(buffer, 0, read)
+                    }
                 }
             }
 
-            if (targetFile.exists() && targetFile.length() > 100_000L) {
+            @Suppress("DEPRECATION")
+            val archiveInfo = context.packageManager.getPackageArchiveInfo(targetFile.absolutePath, 0)
+            val matchesPackage = archiveInfo?.packageName == context.packageName
+
+            if (targetFile.exists() && targetFile.length() > 100_000L && matchesPackage) {
                 targetFile
             } else {
+                targetFile.delete()
                 null
             }
         } catch (_: Exception) {
+            targetFile.delete()
             null
         } finally {
             conn?.disconnect()
@@ -175,7 +216,8 @@ object AppUpdateChecker {
     }
 
     fun openReleasePage(context: Context, url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val safeUrl = if (isTrustedGithubUrl(url)) url else FALLBACK_RELEASE_URL
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
@@ -192,6 +234,10 @@ object AppUpdateChecker {
     }
 
     fun installApk(context: Context, apkFile: File) {
+        @Suppress("DEPRECATION")
+        val archiveInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        if (archiveInfo?.packageName != context.packageName) return
+
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
