@@ -7,7 +7,9 @@ import android.os.Build
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -16,6 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,7 +65,8 @@ private const val LEADERBOARD_BANNER_HTML = """<!doctype html>
 </html>"""
 
 /**
- * Jetpack Compose WebView banner displaying the 728x90 responsive ad script.
+ * Jetpack Compose WebView banner displaying the 728x90 responsive ad script
+ * with strict file/content isolation and graceful offline collapse.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -67,6 +74,12 @@ fun AdMobBanner(
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") size: BannerSize = BannerSize.LEADERBOARD_728X90
 ) {
+    var hasLoadError by remember { mutableStateOf(false) }
+
+    if (hasLoadError) {
+        return
+    }
+
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -86,12 +99,17 @@ fun AdMobBanner(
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
 
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
+                    settings.setGeolocationEnabled(false)
+                    @Suppress("DEPRECATION")
+                    settings.saveFormData = false
                     @Suppress("DEPRECATION")
                     settings.allowFileAccessFromFileURLs = false
                     @Suppress("DEPRECATION")
@@ -105,6 +123,17 @@ fun AdMobBanner(
                     settings.loadWithOverviewMode = true
 
                     webViewClient = object : WebViewClient() {
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                hasLoadError = true
+                                view?.loadUrl("about:blank")
+                            }
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest?

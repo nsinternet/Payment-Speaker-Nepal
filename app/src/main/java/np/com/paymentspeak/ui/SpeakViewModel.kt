@@ -87,6 +87,9 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val result = AppUpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+            if (result == null) {
+                AppUpdateChecker.cleanStaleUpdates(getApplication())
+            }
             updateState.value = UpdateUiState(info = result, isUpdating = false)
         }
     }

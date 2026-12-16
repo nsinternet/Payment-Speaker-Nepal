@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -64,7 +65,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.google.android.gms.ads.MobileAds
+import np.com.paymentspeak.audio.PaymentSpeechEngine
 import np.com.paymentspeak.model.AnnouncementLanguage
 import np.com.paymentspeak.ui.SpeakViewModel
 import np.com.paymentspeak.ui.screens.HistoryScreen
@@ -80,16 +81,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        MobileAds.initialize(this)
 
         setContent {
             val systemDark = isSystemInDarkTheme()
-            var isDark by remember { mutableStateOf(systemDark) }
+            val engine = remember { PaymentSpeechEngine.getInstance(applicationContext) }
+            var isDark by remember { mutableStateOf(engine.loadDarkTheme(systemDark)) }
 
             PaymentSpeakTheme(darkTheme = isDark) {
                 PaymentSpeakApp(
                     isDark = isDark,
-                    onToggleTheme = { isDark = !isDark }
+                    onToggleTheme = {
+                        val next = !isDark
+                        isDark = next
+                        engine.saveDarkTheme(next)
+                    }
                 )
             }
         }
@@ -252,9 +257,10 @@ private fun PaymentSpeakApp(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Payment Speak",
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },

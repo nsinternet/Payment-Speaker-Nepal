@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
@@ -36,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +76,11 @@ import np.com.paymentspeak.service.PaymentNotificationListener
 import np.com.paymentspeak.ui.SpeakUiState
 import np.com.paymentspeak.ui.components.AdMobBanner
 import np.com.paymentspeak.ui.theme.EmeraldPositive
+import np.com.paymentspeak.ui.theme.EmeraldPositiveDark
+import np.com.paymentspeak.ui.theme.NepalCrimson
+import np.com.paymentspeak.ui.theme.NepalCrimsonDark
 import np.com.paymentspeak.util.NepaliNumberWords
+import kotlin.math.roundToInt
 
 private val PRESET_AMOUNTS = listOf(50L, 100L, 250L, 500L, 1000L, 5000L)
 private val WAVE_HEIGHTS = listOf(0.38f, 0.72f, 0.95f, 0.52f, 0.88f, 0.64f, 0.96f, 0.46f, 0.8f, 0.54f)
@@ -118,6 +125,10 @@ fun SpeakScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val receivedColor = if (isDarkSurface) EmeraldPositiveDark else EmeraldPositive
+    val sentColor = if (isDarkSurface) NepalCrimsonDark else NepalCrimson
+
     val lastRecord = uiState.history.firstOrNull()
     val previewAmount = lastRecord?.amount ?: uiState.amountInput.toLongOrNull()?.takeIf { it > 0 } ?: 500L
     val previewDirection = lastRecord?.direction ?: uiState.direction
@@ -156,7 +167,7 @@ fun SpeakScreen(
                         Icon(
                             imageVector = Icons.Rounded.NotificationsActive,
                             contentDescription = null,
-                            tint = if (listenerEnabled) EmeraldPositive else MaterialTheme.colorScheme.primary,
+                            tint = if (listenerEnabled) receivedColor else sentColor,
                             modifier = Modifier.size(20.dp)
                         )
                         Column {
@@ -188,8 +199,9 @@ fun SpeakScreen(
                             onClick = {
                                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             },
+                            modifier = Modifier.height(44.dp),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp)
                         ) {
                             Text("Enable", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -204,7 +216,7 @@ fun SpeakScreen(
                         onClick = { onQuickAlert(500L, PaymentDirection.RECEIVED, "eSewa Alert") },
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp),
+                            .height(44.dp),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
@@ -212,7 +224,7 @@ fun SpeakScreen(
                             text = "Alert: +Rs. 500",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = EmeraldPositive,
+                            color = receivedColor,
                             maxLines = 1
                         )
                     }
@@ -220,7 +232,7 @@ fun SpeakScreen(
                         onClick = { onQuickAlert(250L, PaymentDirection.SENT, "Fonepay Alert") },
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp),
+                            .height(44.dp),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
@@ -228,7 +240,7 @@ fun SpeakScreen(
                             text = "Alert: -Rs. 250",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = sentColor,
                             maxLines = 1
                         )
                     }
@@ -282,11 +294,7 @@ fun SpeakScreen(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             color = if (displayAmount > 0L) {
-                                if (previewDirection == PaymentDirection.SENT) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    EmeraldPositive
-                                }
+                                if (previewDirection == PaymentDirection.SENT) sentColor else receivedColor
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             }
@@ -378,7 +386,7 @@ fun SpeakScreen(
                                 Icons.AutoMirrored.Rounded.VolumeOff
                             },
                             contentDescription = null,
-                            tint = if (uiState.speakerEnabled) EmeraldPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (uiState.speakerEnabled) receivedColor else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -401,16 +409,27 @@ fun SpeakScreen(
                         )
                     }
 
-                    Slider(
-                        value = uiState.volume,
-                        onValueChange = onVolumeChange,
-                        valueRange = 0.1f..1.0f,
-                        modifier = Modifier.width(86.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Slider(
+                            value = uiState.volume,
+                            onValueChange = onVolumeChange,
+                            valueRange = 0.1f..1.0f,
+                            modifier = Modifier.width(74.dp),
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            )
                         )
-                    )
+                        Text(
+                            text = "${(uiState.volume * 100f).roundToInt()}%",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -472,6 +491,16 @@ fun SpeakScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    },
+                    trailingIcon = {
+                        if (uiState.amountInput.isNotEmpty()) {
+                            IconButton(onClick = { onAmountChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear amount"
+                                )
+                            }
+                        }
                     },
                     textStyle = MaterialTheme.typography.headlineSmall.copy(
                         fontWeight = FontWeight.Bold,

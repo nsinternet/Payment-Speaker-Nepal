@@ -136,7 +136,7 @@ export const KotlinProjectViewer: React.FC = () => {
             href="https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest"
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-[40px] px-3 rounded-xl bg-[#C81E38] text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+            className="min-h-[44px] px-3 rounded-xl bg-[#C81E38] text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Get APK</span>
@@ -145,7 +145,7 @@ export const KotlinProjectViewer: React.FC = () => {
           <button
             type="button"
             onClick={handleCopy}
-            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+            className="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
           >
             {copied ? (
               <>
@@ -171,7 +171,7 @@ export const KotlinProjectViewer: React.FC = () => {
               key={file.id}
               type="button"
               onClick={() => setSelectedId(file.id)}
-              className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold font-mono-tabular transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[11px] font-semibold font-mono-tabular transition-colors whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-[#C81E38] text-white'
                   : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'

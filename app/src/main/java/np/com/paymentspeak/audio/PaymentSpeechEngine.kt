@@ -135,12 +135,19 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
         direction: PaymentDirection,
         sourceApp: String = "Manual"
     ) {
+        if (amount !in 1L..9_999_999L) return
+        val safeSource = sourceApp
+            .replace(Regex("[\\r\\n\\t\\p{Cntrl}]"), " ")
+            .trim()
+            .take(32)
+            .ifBlank { "Manual" }
+
         val script = NepaliNumberWords.buildScript(amount, direction)
         val record = SpokenPaymentRecord(
             id = "tx-${System.currentTimeMillis()}-${(100..999).random()}",
             amount = amount,
             direction = direction,
-            sourceApp = sourceApp,
+            sourceApp = safeSource,
             nepaliText = script.displayNepali,
             englishText = script.displayEnglish,
             timestampMillis = System.currentTimeMillis()
@@ -338,23 +345,45 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
         prefs.edit().putString("history_json", arr.toString()).apply()
     }
 
+    fun loadDarkTheme(defaultDark: Boolean): Boolean {
+        return if (prefs.contains("dark_theme")) {
+            prefs.getBoolean("dark_theme", defaultDark)
+        } else {
+            defaultDark
+        }
+    }
+
+    fun saveDarkTheme(isDark: Boolean) {
+        prefs.edit().putBoolean("dark_theme", isDark).apply()
+    }
+
     private fun loadHistory(): List<SpokenPaymentRecord> {
         val raw = prefs.getString("history_json", null) ?: return emptyList()
+        if (raw.length > 200_000) return emptyList()
         return try {
             val arr = JSONArray(raw)
-            List(arr.length()) { i ->
-                val obj = arr.getJSONObject(i)
+            val count = minOf(arr.length(), 100)
+            (0 until count).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val amount = obj.optLong("amount", -1L)
+                if (amount !in 1L..9_999_999L) return@mapNotNull null
+                val id = obj.optString("id").take(64)
+                val nepaliText = obj.optString("nepaliText").take(240)
+                val englishText = obj.optString("englishText").take(240)
+                if (id.isBlank() || nepaliText.isBlank() || englishText.isBlank()) {
+                    return@mapNotNull null
+                }
                 val dirName = obj.optString("direction", PaymentDirection.RECEIVED.name)
                 val dir = PaymentDirection.entries.firstOrNull { it.name == dirName }
                     ?: PaymentDirection.RECEIVED
                 SpokenPaymentRecord(
-                    id = obj.getString("id"),
-                    amount = obj.getLong("amount"),
+                    id = id,
+                    amount = amount,
                     direction = dir,
-                    sourceApp = obj.optString("sourceApp", "Manual"),
-                    nepaliText = obj.getString("nepaliText"),
-                    englishText = obj.getString("englishText"),
-                    timestampMillis = obj.getLong("timestampMillis")
+                    sourceApp = obj.optString("sourceApp", "Manual").take(32).ifBlank { "Manual" },
+                    nepaliText = nepaliText,
+                    englishText = englishText,
+                    timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis())
                 )
             }
         } catch (_: Exception) {

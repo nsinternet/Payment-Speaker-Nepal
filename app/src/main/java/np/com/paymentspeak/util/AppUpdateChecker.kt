@@ -66,7 +66,13 @@ object AppUpdateChecker {
             if (rawTag.isBlank() || rawTag.length > 32) return@withContext null
 
             val latestClean = rawTag.removePrefix("v").removePrefix("V")
+                .filter { it.isDigit() || it == '.' }
+                .trim('.')
+            if (latestClean.isBlank()) return@withContext null
+
             val currentClean = currentVersion.removePrefix("v").removePrefix("V")
+                .filter { it.isDigit() || it == '.' }
+                .trim('.')
 
             if (compareVersions(latestClean, currentClean) <= 0) {
                 return@withContext null
@@ -221,6 +227,20 @@ object AppUpdateChecker {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }
+
+    fun cleanStaleUpdates(context: Context) {
+        try {
+            val updatesDir = File(context.cacheDir, "updates")
+            if (updatesDir.exists() && updatesDir.isDirectory) {
+                updatesDir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.endsWith(".apk")) {
+                        file.delete()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     fun uninstallCurrentApp(context: Context) {
