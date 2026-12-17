@@ -111,34 +111,45 @@ export function useLatestApkRelease() {
 
   useEffect(() => {
     let active = true;
-    fetch('https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        const tag =
-          typeof data.tag_name === 'string' && data.tag_name.trim().length <= 32
-            ? data.tag_name.trim()
-            : 'Latest';
-        let apkUrl = isTrustedGithubUrl(data.html_url)
-          ? data.html_url
-          : FALLBACK_RELEASE_URL;
-        if (Array.isArray(data.assets)) {
-          const releaseAsset = data.assets.find(
-            (a: { name?: string; browser_download_url?: string }) =>
-              typeof a?.name === 'string' &&
-              a.name.endsWith('-release.apk') &&
-              isTrustedGithubUrl(a.browser_download_url)
-          );
-          if (releaseAsset?.browser_download_url && isTrustedGithubUrl(releaseAsset.browser_download_url)) {
-            apkUrl = releaseAsset.browser_download_url;
-          }
-        }
-        setRelease({ version: tag, downloadUrl: apkUrl });
+    const fetchLatest = () => {
+      fetch('https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest', {
+        cache: 'no-store',
       })
-      .catch(() => {});
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data) return;
+          const tag =
+            typeof data.tag_name === 'string' && data.tag_name.trim().length <= 32
+              ? data.tag_name.trim()
+              : 'Latest';
+          let apkUrl = isTrustedGithubUrl(data.html_url)
+            ? data.html_url
+            : FALLBACK_RELEASE_URL;
+          if (Array.isArray(data.assets)) {
+            const releaseAsset = data.assets.find(
+              (a: { name?: string; browser_download_url?: string }) =>
+                typeof a?.name === 'string' &&
+                a.name.endsWith('-release.apk') &&
+                isTrustedGithubUrl(a.browser_download_url)
+            );
+            if (releaseAsset?.browser_download_url && isTrustedGithubUrl(releaseAsset.browser_download_url)) {
+              apkUrl = releaseAsset.browser_download_url;
+            }
+          }
+          setRelease({ version: tag, downloadUrl: apkUrl });
+        })
+        .catch(() => {});
+    };
+
+    fetchLatest();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchLatest();
+    };
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
 

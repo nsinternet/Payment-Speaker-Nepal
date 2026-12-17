@@ -17,6 +17,7 @@ import np.com.paymentspeak.model.SpeakMode
 import np.com.paymentspeak.model.SpokenPaymentRecord
 import np.com.paymentspeak.util.AppUpdateChecker
 import np.com.paymentspeak.util.AppUpdateInfo
+import np.com.paymentspeak.util.UpdateCheckOutcome
 import java.io.File
 
 data class SpeakUiState(
@@ -32,11 +33,15 @@ data class SpeakUiState(
     val history: List<SpokenPaymentRecord> = emptyList(),
     val currentVersion: String = "v${BuildConfig.VERSION_NAME}",
     val updateInfo: AppUpdateInfo? = null,
+    val isCheckingUpdate: Boolean = false,
+    val updateStatusMessage: String? = null,
     val isUpdatingApp: Boolean = false
 )
 
 private data class UpdateUiState(
     val info: AppUpdateInfo? = null,
+    val isChecking: Boolean = false,
+    val statusMessage: String? = null,
     val isUpdating: Boolean = false
 )
 
@@ -47,6 +52,7 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
     private val direction = MutableStateFlow(PaymentDirection.RECEIVED)
     private val errorMsg = MutableStateFlow<String?>(null)
     private val updateState = MutableStateFlow(UpdateUiState())
+    private var lastUpdateCheckMs = 0L
 
     val uiState: StateFlow<SpeakUiState> = combine(
         amountInput,
@@ -68,6 +74,8 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
             history = engineState.history,
             currentVersion = "v${BuildConfig.VERSION_NAME}",
             updateInfo = upd.info,
+            isCheckingUpdate = upd.isChecking,
+            updateStatusMessage = upd.statusMessage,
             isUpdatingApp = upd.isUpdating
         )
     }.stateIn(
@@ -85,12 +93,51 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        checkForUpdates(force = true)
+    }
+
+    fun checkForUpdates(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastUpdateCheckMs) < 180_000L) return
+        if (updateState.value.isChecking || updateState.value.isUpdating) return
+
+        lastUpdateCheckMs = now
         viewModelScope.launch {
-            val result = AppUpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
-            if (result == null) {
-                AppUpdateChecker.cleanStaleUpdates(getApplication())
+            updateState.value = updateState.value.copy(
+                isChecking = true,
+                statusMessage = null
+            )
+            when (val outcome = AppUpdateChecker.checkForUpdateOutcome(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckOutcome.UpdateAvailable -> {
+                    updateState.value = updateState.value.copy(
+                        info = outcome.info,
+                        isChecking = false,
+                        statusMessage = "Version ${outcome.info.latestVersion} is ready to install."
+                    )
+                }
+                is UpdateCheckOutcome.UpToDate -> {
+                    AppUpdateChecker.cleanStaleUpdates(getApplication())
+                    updateState.value = updateState.value.copy(
+                        info = null,
+                        isChecking = false,
+                        statusMessage = "You are on the latest version (${outcome.latestVersion})."
+                    )
+                }
+                UpdateCheckOutcome.RepoOrReleaseNotFound -> {
+                    AppUpdateChecker.cleanStaleUpdates(getApplication())
+                    updateState.value = updateState.value.copy(
+                        info = null,
+                        isChecking = false,
+                        statusMessage = "No public APK release found on GitHub yet. Make sure the GitHub repository is Public and Sync / Push has finished building the release."
+                    )
+                }
+                is UpdateCheckOutcome.Error -> {
+                    updateState.value = updateState.value.copy(
+                        isChecking = false,
+                        statusMessage = outcome.reason
+                    )
+                }
             }
-            updateState.value = UpdateUiState(info = result, isUpdating = false)
         }
     }
 
@@ -108,6 +155,9 @@ class SpeakViewModel(application: Application) : AndroidViewModel(application) {
             if (apkFile != null) {
                 onReadyToInstall(apkFile)
             } else {
+                updateState.value = updateState.value.copy(
+                    statusMessage = "Failed to download APK package. Try downloading from Releases."
+                )
                 onFailed()
             }
         }

@@ -8,6 +8,17 @@ const updateSW = registerSW({
   onNeedRefresh() {
     window.dispatchEvent(new CustomEvent('psn:pwa-update-ready'));
   },
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        registration.update().catch(() => {});
+      }
+    });
+    window.setInterval(() => {
+      registration.update().catch(() => {});
+    }, 5 * 60 * 1000);
+  },
 });
 
 window.addEventListener('psn:apply-pwa-update', () => {

@@ -24,10 +24,19 @@ data class AppUpdateInfo(
     val releasePageUrl: String
 )
 
+sealed class UpdateCheckOutcome {
+    data class UpdateAvailable(val info: AppUpdateInfo) : UpdateCheckOutcome()
+    data class UpToDate(val latestVersion: String) : UpdateCheckOutcome()
+    data object RepoOrReleaseNotFound : UpdateCheckOutcome()
+    data class Error(val reason: String) : UpdateCheckOutcome()
+}
+
 object AppUpdateChecker {
 
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest"
+    private const val RELEASES_LIST_API =
+        "https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases?per_page=1"
     private const val FALLBACK_RELEASE_URL =
         "https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest"
     private const val MAX_APK_BYTES = 50L * 1024L * 1024L
@@ -46,71 +55,113 @@ object AppUpdateChecker {
         }
     }
 
-    suspend fun checkForUpdate(currentVersion: String): AppUpdateInfo? = withContext(Dispatchers.IO) {
+    private fun fetchGithubJson(apiUrl: String): Pair<Int, String?> {
         var conn: HttpURLConnection? = null
-        try {
-            val url = URL(LATEST_RELEASE_API)
-            conn = (url.openConnection() as HttpURLConnection).apply {
+        return try {
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8_000
                 readTimeout = 8_000
+                useCaches = false
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "PaymentSpeakNepal-Android")
             }
-
-            if (conn.responseCode !in 200..299) return@withContext null
-
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            val rawTag = json.optString("tag_name").trim()
-            if (rawTag.isBlank() || rawTag.length > 32) return@withContext null
-
-            val latestClean = rawTag.removePrefix("v").removePrefix("V")
-                .filter { it.isDigit() || it == '.' }
-                .trim('.')
-            if (latestClean.isBlank()) return@withContext null
-
-            val currentClean = currentVersion.removePrefix("v").removePrefix("V")
-                .filter { it.isDigit() || it == '.' }
-                .trim('.')
-
-            if (compareVersions(latestClean, currentClean) <= 0) {
-                return@withContext null
+            val code = conn.responseCode
+            val body = if (code in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                null
             }
+            code to body
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
-            val rawHtmlUrl = json.optString("html_url", FALLBACK_RELEASE_URL)
-            val htmlUrl = if (isTrustedGithubUrl(rawHtmlUrl)) rawHtmlUrl else FALLBACK_RELEASE_URL
+    private fun parseReleaseJson(json: JSONObject, currentVersion: String): UpdateCheckOutcome {
+        val rawTag = json.optString("tag_name").trim()
+        if (rawTag.isBlank() || rawTag.length > 32) {
+            return UpdateCheckOutcome.RepoOrReleaseNotFound
+        }
 
-            var apkUrl = ""
-            val assets = json.optJSONArray("assets")
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name")
-                    val download = asset.optString("browser_download_url")
-                    if (!isTrustedGithubUrl(download)) continue
-                    if (name.endsWith("-release.apk", ignoreCase = true)) {
-                        apkUrl = download
-                        break
-                    }
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = download
-                    }
+        val latestClean = rawTag.removePrefix("v").removePrefix("V")
+            .filter { it.isDigit() || it == '.' }
+            .trim('.')
+        if (latestClean.isBlank()) {
+            return UpdateCheckOutcome.RepoOrReleaseNotFound
+        }
+
+        val currentClean = currentVersion.removePrefix("v").removePrefix("V")
+            .filter { it.isDigit() || it == '.' }
+            .trim('.')
+
+        if (compareVersions(latestClean, currentClean) <= 0) {
+            return UpdateCheckOutcome.UpToDate("v$latestClean")
+        }
+
+        val rawHtmlUrl = json.optString("html_url", FALLBACK_RELEASE_URL)
+        val htmlUrl = if (isTrustedGithubUrl(rawHtmlUrl)) rawHtmlUrl else FALLBACK_RELEASE_URL
+
+        var apkUrl = ""
+        val assets = json.optJSONArray("assets")
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name")
+                val download = asset.optString("browser_download_url")
+                if (!isTrustedGithubUrl(download)) continue
+                if (name.endsWith("-release.apk", ignoreCase = true)) {
+                    apkUrl = download
+                    break
+                }
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = download
                 }
             }
+        }
 
-            if (!isTrustedGithubUrl(apkUrl)) return@withContext null
+        if (!isTrustedGithubUrl(apkUrl)) {
+            return UpdateCheckOutcome.RepoOrReleaseNotFound
+        }
 
+        return UpdateCheckOutcome.UpdateAvailable(
             AppUpdateInfo(
                 latestVersion = "v$latestClean",
                 apkDownloadUrl = apkUrl,
                 releasePageUrl = htmlUrl
             )
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
+        )
+    }
+
+    suspend fun checkForUpdateOutcome(currentVersion: String): UpdateCheckOutcome =
+        withContext(Dispatchers.IO) {
+            try {
+                val (code, body) = fetchGithubJson(LATEST_RELEASE_API)
+                if (code in 200..299 && body != null) {
+                    return@withContext parseReleaseJson(JSONObject(body), currentVersion)
+                }
+                if (code == 404) {
+                    val (listCode, listBody) = fetchGithubJson(RELEASES_LIST_API)
+                    if (listCode in 200..299 && listBody != null) {
+                        val arr = org.json.JSONArray(listBody)
+                        if (arr.length() > 0) {
+                            return@withContext parseReleaseJson(arr.getJSONObject(0), currentVersion)
+                        }
+                    }
+                    return@withContext UpdateCheckOutcome.RepoOrReleaseNotFound
+                }
+                if (code == 403 || code == 429) {
+                    return@withContext UpdateCheckOutcome.Error("GitHub rate limit reached. Try again in a few minutes.")
+                }
+                UpdateCheckOutcome.Error("Update server returned HTTP $code.")
+            } catch (_: Exception) {
+                UpdateCheckOutcome.Error("No internet connection or unable to reach GitHub.")
+            }
         }
+
+    suspend fun checkForUpdate(currentVersion: String): AppUpdateInfo? {
+        return (checkForUpdateOutcome(currentVersion) as? UpdateCheckOutcome.UpdateAvailable)?.info
     }
 
     suspend fun fetchUpdatePackage(context: Context, apkUrl: String): File? = withContext(Dispatchers.IO) {
