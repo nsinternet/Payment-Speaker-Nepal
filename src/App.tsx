@@ -12,7 +12,6 @@ import {
   X,
   Code2,
   BellRing,
-  RefreshCw,
 } from 'lucide-react';
 import {
   AnnouncementLanguage,
@@ -445,34 +444,6 @@ export default function App() {
       <main className="flex-1 flex flex-col px-4 lg:px-6 pt-4 pb-24 gap-4">
         {activeTab === 'speak' ? (
           <div className="flex-1 flex flex-col gap-4">
-            {(updateReady || latestApk.version !== 'Latest') && (
-              <section
-                aria-label="App Update Available"
-                className="bg-white dark:bg-[#111827] border-2 border-[#C81E38] rounded-2xl px-4 py-3 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <RefreshCw className="w-4 h-4 text-[#C81E38] dark:text-rose-400 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {updateReady
-                        ? 'Web App Update Ready'
-                        : `APK Update Ready (${latestApk.version})`}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      Tap to apply the latest Payment Speak Nepal update
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUpdateDialogOpen(true)}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-[#C81E38] text-white text-xs font-semibold whitespace-nowrap shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#C81E38]"
-                >
-                  Update App
-                </button>
-              </section>
-            )}
-
             <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
             <div className="lg:col-span-7 flex flex-col gap-4">
               {/* Auto-Speak Notification Listener Preview & Simulator */}
@@ -518,6 +489,9 @@ export default function App() {
                   </button>
                 </div>
               </section>
+
+            {/* Sponsored Banner (Top) */}
+            <AdBanner format="horizontal" />
 
             {/* Stretch Zone: Live Voice Status & Spoken Phrase */}
             <section
@@ -789,51 +763,15 @@ export default function App() {
             </form>
             </div>
 
-            {/* App Updates & Android APK Check Row */}
-            <section
-              aria-label="App Updates"
-              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <RefreshCw
-                  className={`w-4 h-4 shrink-0 ${
-                    latestApk.isChecking ? 'animate-spin text-[#C81E38]' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Mobile App & APK Updates
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    {latestApk.isChecking
-                      ? 'Checking GitHub releases...'
-                      : updateReady
-                        ? 'Web update ready to apply'
-                        : latestApk.status === 'available'
-                          ? `Latest APK: ${latestApk.version}`
-                          : latestApk.status === 'not_found'
-                            ? 'No public GitHub release found yet'
-                            : latestApk.status === 'error'
-                              ? 'Unable to reach GitHub right now'
-                              : 'Check for the newest mobile APK release'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  latestApk.recheck();
-                  setUpdateDialogOpen(true);
-                }}
-                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#C81E38]"
-              >
-                {updateReady || latestApk.version !== 'Latest' ? 'Update' : 'Check Update'}
-              </button>
-            </section>
+            {/* Sponsored Banner (Bottom) */}
+            <AdBanner format="horizontal" />
           </div>
         ) : activeTab === 'history' ? (
           /* Transaction History Screen */
           <div className="flex-1 flex flex-col gap-4">
+            {/* Sponsored Banner (Top) */}
+            <AdBanner format="horizontal" />
+
             {history.length > 0 && (
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3">

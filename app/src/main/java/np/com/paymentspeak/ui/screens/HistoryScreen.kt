@@ -127,6 +127,8 @@ fun HistoryScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        AdMobBanner(size = BannerSize.LEADERBOARD_728X90)
+
         if (uiState.history.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

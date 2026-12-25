@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -112,7 +111,6 @@ private fun PaymentSpeakApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var activeTab by remember { mutableStateOf(BottomTab.SPEAK) }
     var updateDismissed by remember { mutableStateOf(false) }
-    var showUpdateStatusDialog by remember { mutableStateOf(false) }
     var pendingApkFile by remember { mutableStateOf<File?>(null) }
     var signatureConflictInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     val context = LocalContext.current
@@ -182,7 +180,6 @@ private fun PaymentSpeakApp(
             onDismissRequest = {
                 if (!uiState.isUpdatingApp) {
                     updateDismissed = true
-                    showUpdateStatusDialog = false
                 }
             },
             title = {
@@ -215,7 +212,6 @@ private fun PaymentSpeakApp(
                     onClick = {
                         viewModel.startInAppUpdate(
                             onReadyToInstall = { apkFile ->
-                                showUpdateStatusDialog = false
                                 if (AppUpdateChecker.hasSignatureConflict(context, apkFile)) {
                                     updateDismissed = true
                                     signatureConflictInfo = pendingUpdate
@@ -229,7 +225,6 @@ private fun PaymentSpeakApp(
                             },
                             onFailed = {
                                 updateDismissed = true
-                                showUpdateStatusDialog = true
                             }
                         )
                     }
@@ -240,63 +235,10 @@ private fun PaymentSpeakApp(
             dismissButton = {
                 if (!uiState.isUpdatingApp) {
                     TextButton(
-                        onClick = {
-                            updateDismissed = true
-                            showUpdateStatusDialog = false
-                        }
+                        onClick = { updateDismissed = true }
                     ) {
                         Text("Later")
                     }
-                }
-            }
-        )
-    } else if (showUpdateStatusDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                if (!uiState.isCheckingUpdate) showUpdateStatusDialog = false
-            },
-            title = {
-                Text(
-                    text = if (uiState.isCheckingUpdate) {
-                        "Checking for Updates..."
-                    } else {
-                        "App Updates (${uiState.currentVersion})"
-                    },
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (uiState.isCheckingUpdate) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text("Checking GitHub releases for a newer APK...")
-                    } else {
-                        Text(
-                            text = uiState.updateStatusMessage
-                                ?: "Installed version: ${uiState.currentVersion}"
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !uiState.isCheckingUpdate,
-                    onClick = { viewModel.checkForUpdates(force = true) }
-                ) {
-                    Text("Check Again")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showUpdateStatusDialog = false
-                        AppUpdateChecker.openReleasePage(
-                            context,
-                            "https://github.com/nsinternet/Payment-Speaker-Nepal/releases/latest"
-                        )
-                    }
-                ) {
-                    Text("Releases")
                 }
             }
         )
@@ -349,24 +291,6 @@ private fun PaymentSpeakApp(
                                 }
                             )
                         }
-                    }
-
-                    IconButton(
-                        onClick = {
-                            updateDismissed = false
-                            showUpdateStatusDialog = true
-                            viewModel.checkForUpdates(force = true)
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = "Check for app updates",
-                            tint = if (uiState.updateInfo != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
                     }
 
                     IconButton(
@@ -450,13 +374,6 @@ private fun PaymentSpeakApp(
                 onToggleSpeaker = viewModel::toggleSpeaker,
                 onToggleSpeakMode = viewModel::toggleSpeakMode,
                 onVolumeChange = viewModel::setVolume,
-                onOpenUpdate = {
-                    updateDismissed = false
-                    showUpdateStatusDialog = true
-                    if (uiState.updateInfo == null) {
-                        viewModel.checkForUpdates(force = true)
-                    }
-                },
                 modifier = Modifier.padding(innerPadding)
             )
 
