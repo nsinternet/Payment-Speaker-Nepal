@@ -450,6 +450,13 @@ private fun PaymentSpeakApp(
                 onToggleSpeaker = viewModel::toggleSpeaker,
                 onToggleSpeakMode = viewModel::toggleSpeakMode,
                 onVolumeChange = viewModel::setVolume,
+                onOpenUpdate = {
+                    updateDismissed = false
+                    showUpdateStatusDialog = true
+                    if (uiState.updateInfo == null) {
+                        viewModel.checkForUpdates(force = true)
+                    }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
 

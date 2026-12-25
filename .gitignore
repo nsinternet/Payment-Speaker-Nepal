@@ -11,3 +11,6 @@ local.properties
 *.jks
 *.keystore
 release-apks/
+release-bundles/
+*.aab
+*.apk

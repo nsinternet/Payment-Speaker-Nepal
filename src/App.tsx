@@ -12,6 +12,7 @@ import {
   X,
   Code2,
   BellRing,
+  RefreshCw,
 } from 'lucide-react';
 import {
   AnnouncementLanguage,
@@ -443,7 +444,36 @@ export default function App() {
       {/* Scrollable Viewport (pb-24 clears bottom bar) */}
       <main className="flex-1 flex flex-col px-4 lg:px-6 pt-4 pb-24 gap-4">
         {activeTab === 'speak' ? (
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+          <div className="flex-1 flex flex-col gap-4">
+            {(updateReady || latestApk.version !== 'Latest') && (
+              <section
+                aria-label="App Update Available"
+                className="bg-white dark:bg-[#111827] border-2 border-[#C81E38] rounded-2xl px-4 py-3 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <RefreshCw className="w-4 h-4 text-[#C81E38] dark:text-rose-400 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {updateReady
+                        ? 'Web App Update Ready'
+                        : `APK Update Ready (${latestApk.version})`}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      Tap to apply the latest Payment Speak Nepal update
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUpdateDialogOpen(true)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-[#C81E38] text-white text-xs font-semibold whitespace-nowrap shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#C81E38]"
+                >
+                  Update App
+                </button>
+              </section>
+            )}
+
+            <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
             <div className="lg:col-span-7 flex flex-col gap-4">
               {/* Auto-Speak Notification Listener Preview & Simulator */}
               <section
@@ -757,6 +787,49 @@ export default function App() {
                 <span>{direction === 'sent' ? 'Speak Sent' : 'Speak Received'}</span>
               </button>
             </form>
+            </div>
+
+            {/* App Updates & Android APK Check Row */}
+            <section
+              aria-label="App Updates"
+              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <RefreshCw
+                  className={`w-4 h-4 shrink-0 ${
+                    latestApk.isChecking ? 'animate-spin text-[#C81E38]' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Mobile App & APK Updates
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {latestApk.isChecking
+                      ? 'Checking GitHub releases...'
+                      : updateReady
+                        ? 'Web update ready to apply'
+                        : latestApk.status === 'available'
+                          ? `Latest APK: ${latestApk.version}`
+                          : latestApk.status === 'not_found'
+                            ? 'No public GitHub release found yet'
+                            : latestApk.status === 'error'
+                              ? 'Unable to reach GitHub right now'
+                              : 'Check for the newest mobile APK release'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  latestApk.recheck();
+                  setUpdateDialogOpen(true);
+                }}
+                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#C81E38]"
+              >
+                {updateReady || latestApk.version !== 'Latest' ? 'Update' : 'Check Update'}
+              </button>
+            </section>
           </div>
         ) : activeTab === 'history' ? (
           /* Transaction History Screen */
@@ -1107,12 +1180,20 @@ export default function App() {
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">
                   {updateReady
                     ? 'Update Available'
-                    : `Update Available (${latestApk.version})`}
+                    : latestApk.version !== 'Latest'
+                      ? `Update Available (${latestApk.version})`
+                      : 'App Updates'}
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
                   {updateReady
                     ? 'A newer version of Payment Speak Nepal is ready to apply.'
-                    : 'A newer Android APK release is ready with automatic received & sent payment announcements.'}
+                    : latestApk.isChecking
+                      ? 'Checking GitHub releases for the latest Android APK...'
+                      : latestApk.version !== 'Latest'
+                        ? 'A newer Android APK release is ready with automatic received & sent payment announcements.'
+                        : latestApk.status === 'not_found'
+                          ? 'No public APK release was found on GitHub yet. Make sure nsinternet/Payment-Speaker-Nepal is Public and Sync / Push to GitHub has finished.'
+                          : 'Tap Check Again after syncing to GitHub or open Releases to view Android builds.'}
                 </p>
               </div>
               <button
@@ -1128,10 +1209,11 @@ export default function App() {
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={dismissUpdateDialog}
-                className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                onClick={latestApk.recheck}
+                disabled={latestApk.isChecking}
+                className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50"
               >
-                Later
+                {latestApk.isChecking ? 'Checking...' : 'Check Again'}
               </button>
               {updateReady ? (
                 <button
@@ -1152,7 +1234,7 @@ export default function App() {
                   onClick={dismissUpdateDialog}
                   className="min-h-[42px] px-4 rounded-xl bg-[#C81E38] text-white text-xs font-semibold flex items-center justify-center"
                 >
-                  <span>Update App</span>
+                  <span>{latestApk.version !== 'Latest' ? 'Update App' : 'Releases'}</span>
                 </a>
               )}
             </div>

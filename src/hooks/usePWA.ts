@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -82,6 +82,9 @@ export function useOnlineStatus() {
 export interface LatestApkRelease {
   version: string;
   downloadUrl: string;
+  status: 'idle' | 'available' | 'not_found' | 'error';
+  isChecking: boolean;
+  recheck: () => void;
 }
 
 const FALLBACK_RELEASE_URL =
@@ -103,57 +106,88 @@ function isTrustedGithubUrl(rawUrl: unknown): rawUrl is string {
   }
 }
 
-export function useLatestApkRelease() {
-  const [release, setRelease] = useState<LatestApkRelease>({
+export function useLatestApkRelease(): LatestApkRelease {
+  const [release, setRelease] = useState<{
+    version: string;
+    downloadUrl: string;
+    status: 'idle' | 'available' | 'not_found' | 'error';
+    isChecking: boolean;
+  }>({
     version: 'Latest',
     downloadUrl: FALLBACK_RELEASE_URL,
+    status: 'idle',
+    isChecking: false,
   });
 
-  useEffect(() => {
-    let active = true;
-    const fetchLatest = () => {
-      fetch('https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest', {
-        cache: 'no-store',
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (!active || !data) return;
-          const tag =
-            typeof data.tag_name === 'string' && data.tag_name.trim().length <= 32
-              ? data.tag_name.trim()
-              : 'Latest';
-          let apkUrl = isTrustedGithubUrl(data.html_url)
-            ? data.html_url
-            : FALLBACK_RELEASE_URL;
-          if (Array.isArray(data.assets)) {
-            const releaseAsset = data.assets.find(
-              (a: { name?: string; browser_download_url?: string }) =>
-                typeof a?.name === 'string' &&
-                a.name.endsWith('-release.apk') &&
-                isTrustedGithubUrl(a.browser_download_url)
-            );
-            if (releaseAsset?.browser_download_url && isTrustedGithubUrl(releaseAsset.browser_download_url)) {
-              apkUrl = releaseAsset.browser_download_url;
-            }
+  const checkNow = useCallback(() => {
+    setRelease((prev) => ({ ...prev, isChecking: true }));
+    fetch('https://api.github.com/repos/nsinternet/Payment-Speaker-Nepal/releases/latest', {
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (res.status === 404) {
+          setRelease({
+            version: 'Latest',
+            downloadUrl: FALLBACK_RELEASE_URL,
+            status: 'not_found',
+            isChecking: false,
+          });
+          return;
+        }
+        if (!res.ok) {
+          setRelease((prev) => ({ ...prev, status: 'error', isChecking: false }));
+          return;
+        }
+        const data = await res.json();
+        const tag =
+          typeof data?.tag_name === 'string' && data.tag_name.trim().length <= 32
+            ? data.tag_name.trim()
+            : 'Latest';
+        let apkUrl = isTrustedGithubUrl(data?.html_url)
+          ? data.html_url
+          : FALLBACK_RELEASE_URL;
+        if (Array.isArray(data?.assets)) {
+          const releaseAsset = data.assets.find(
+            (a: { name?: string; browser_download_url?: string }) =>
+              typeof a?.name === 'string' &&
+              a.name.endsWith('-release.apk') &&
+              isTrustedGithubUrl(a.browser_download_url)
+          );
+          if (
+            releaseAsset?.browser_download_url &&
+            isTrustedGithubUrl(releaseAsset.browser_download_url)
+          ) {
+            apkUrl = releaseAsset.browser_download_url;
           }
-          setRelease({ version: tag, downloadUrl: apkUrl });
-        })
-        .catch(() => {});
-    };
+        }
+        setRelease({
+          version: tag,
+          downloadUrl: apkUrl,
+          status: tag !== 'Latest' ? 'available' : 'not_found',
+          isChecking: false,
+        });
+      })
+      .catch(() => {
+        setRelease((prev) => ({ ...prev, status: 'error', isChecking: false }));
+      });
+  }, []);
 
-    fetchLatest();
+  useEffect(() => {
+    checkNow();
     const onVisible = () => {
-      if (document.visibilityState === 'visible') fetchLatest();
+      if (document.visibilityState === 'visible') checkNow();
     };
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      active = false;
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [checkNow]);
 
-  return release;
+  return {
+    ...release,
+    recheck: checkNow,
+  };
 }
 
 export function usePWAUpdate() {

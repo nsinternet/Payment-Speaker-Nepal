@@ -1,4 +1,4 @@
-name: Build Android APK & Publish Release
+name: Build Android APK & AAB & Publish Release
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
@@ -40,8 +40,8 @@ jobs:
         id: ver
         run: echo "build_num=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
 
-      - name: Build Debug & Release APKs
-        run: gradle assembleDebug assembleRelease --no-daemon -PAPP_VERSION_CODE=${{ steps.ver.outputs.build_num }} -PAPP_VERSION_NAME=1.0.${{ steps.ver.outputs.build_num }}
+      - name: Build Debug APK, Release APK & Release AAB
+        run: gradle assembleDebug assembleRelease bundleRelease --no-daemon -PAPP_VERSION_CODE=${{ steps.ver.outputs.build_num }} -PAPP_VERSION_NAME=1.0.${{ steps.ver.outputs.build_num }}
 
       - name: Restore Signing Keystore
         uses: actions/cache@v4
@@ -49,23 +49,44 @@ jobs:
           path: release-keystore.jks
           key: android-signing-keystore-v1
 
-      - name: Sign Release APK
+      - name: Sign & Verify Release APK and AAB
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS_SECRET: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          mkdir -p release-apks
+          set -euo pipefail
+          mkdir -p release-apks release-bundles
+
+          KEY_ALIAS="${KEY_ALIAS_SECRET:-paymentspeak}"
+          export KEYSTORE_PASS="${KEYSTORE_PASS_SECRET:-android}"
+          export KEY_PASS="${KEY_PASS_SECRET:-$KEYSTORE_PASS}"
 
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           SIGNED_APK="release-apks/PaymentSpeakNepal-release.apk"
+
+          UNSIGNED_AAB="app/build/outputs/bundle/release/app-release.aab"
+          SIGNED_AAB="release-bundles/PaymentSpeakNepal-release.aab"
+
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            echo "Error: Unsigned APK not found at $UNSIGNED_APK" >&2
+            exit 1
+          fi
+          if [ ! -f "$UNSIGNED_AAB" ]; then
+            echo "Error: Release AAB not found at $UNSIGNED_AAB" >&2
+            exit 1
+          fi
 
           if [ -n "$KEYSTORE_B64" ]; then
             printf '%s' "$KEYSTORE_B64" | base64 -d > release-keystore.jks
           elif [ ! -f release-keystore.jks ]; then
             keytool -genkeypair -v \
               -keystore release-keystore.jks \
-              -alias paymentspeak \
+              -alias "$KEY_ALIAS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass android -keypass android \
+              -storepass:env KEYSTORE_PASS \
+              -keypass:env KEY_PASS \
               -dname "CN=Payment Speak Nepal, OU=Mobile, O=PaymentSpeak, L=Kathmandu, C=NP"
           fi
 
@@ -75,15 +96,35 @@ jobs:
           "$ZIPALIGN" -f 4 "$UNSIGNED_APK" app-release-aligned.apk
           "$APKSIGNER" sign \
             --ks release-keystore.jks \
-            --ks-key-alias paymentspeak \
-            --ks-pass pass:android \
-            --key-pass pass:android \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASS \
+            --key-pass env:KEY_PASS \
             --out "$SIGNED_APK" \
             app-release-aligned.apk
-
           "$APKSIGNER" verify --verbose "$SIGNED_APK"
 
-      - name: Publish APK to GitHub Releases
+          jarsigner \
+            -sigalg SHA256withRSA \
+            -digestalg SHA-256 \
+            -keystore release-keystore.jks \
+            -storepass:env KEYSTORE_PASS \
+            -keypass:env KEY_PASS \
+            -signedjar "$SIGNED_AAB" \
+            "$UNSIGNED_AAB" \
+            "$KEY_ALIAS"
+          jarsigner -verify -certs "$SIGNED_AAB"
+
+          ls -lh "$SIGNED_APK" "$SIGNED_AAB"
+
+      - name: Upload APK & AAB Workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PaymentSpeakNepal-v1.0.${{ steps.ver.outputs.build_num }}
+          path: |
+            release-apks/PaymentSpeakNepal-release.apk
+            release-bundles/PaymentSpeakNepal-release.aab
+
+      - name: Publish APK & AAB to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ steps.ver.outputs.build_num }}
@@ -91,3 +132,4 @@ jobs:
           generate_release_notes: true
           files: |
             release-apks/PaymentSpeakNepal-release.apk
+            release-bundles/PaymentSpeakNepal-release.aab
