@@ -31,7 +31,7 @@ enum class BannerSize {
     LEADERBOARD_728X90
 }
 
-private const val LEADERBOARD_BANNER_HTML = """<!doctype html>
+internal const val LEADERBOARD_BANNER_HTML = """<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
@@ -64,11 +64,142 @@ private const val LEADERBOARD_BANNER_HTML = """<!doctype html>
   </body>
 </html>"""
 
+@SuppressLint("SetJavaScriptEnabled")
+internal fun createHardenedAdWebView(
+    context: android.content.Context,
+    onMainFrameError: () -> Unit
+): WebView {
+    return WebView(context).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        setBackgroundColor(Color.TRANSPARENT)
+        scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.loadsImagesAutomatically = true
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.setGeolocationEnabled(false)
+        @Suppress("DEPRECATION")
+        settings.saveFormData = false
+        @Suppress("DEPRECATION")
+        settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        settings.allowUniversalAccessFromFileURLs = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settings.safeBrowsingEnabled = true
+        }
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.setSupportMultipleWindows(true)
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+
+        webViewClient = object : WebViewClient() {
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true) {
+                    onMainFrameError()
+                    view?.stopLoading()
+                    view?.loadUrl("about:blank")
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                if (request == null) return false
+                if (!request.isForMainFrame) return false
+                val uri = request.url ?: return true
+                val scheme = uri.scheme?.lowercase()
+                if (
+                    request.hasGesture() &&
+                    (scheme == "http" || scheme == "https") &&
+                    !uri.host.isNullOrBlank()
+                ) {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+                return true
+            }
+        }
+
+        webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                if (!isUserGesture || view == null || resultMsg == null) return false
+                val popup = WebView(view.context).apply {
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            popupView: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val uri = request?.url ?: return true
+                            val scheme = uri.scheme?.lowercase()
+                            if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) {
+                                runCatching {
+                                    view.context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, uri)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                            destroyHardenedAdWebView(popupView)
+                            return true
+                        }
+                    }
+                }
+                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+
+        loadDataWithBaseURL(
+            "https://bauval.org/",
+            LEADERBOARD_BANNER_HTML,
+            "text/html",
+            "utf-8",
+            null
+        )
+    }
+}
+
+internal fun destroyHardenedAdWebView(webView: WebView?) {
+    if (webView == null) return
+    runCatching {
+        webView.stopLoading()
+        webView.webChromeClient = null
+        webView.webViewClient = WebViewClient()
+        webView.loadUrl("about:blank")
+        webView.clearHistory()
+        webView.destroy()
+    }
+}
+
 /**
  * Jetpack Compose WebView banner displaying the 728x90 responsive ad script
  * with strict file/content isolation and graceful offline collapse.
  */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun AdMobBanner(
     modifier: Modifier = Modifier,
@@ -89,121 +220,10 @@ fun AdMobBanner(
                 .fillMaxWidth()
                 .aspectRatio(728f / 90f),
             factory = { context ->
-                WebView(context).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    setBackgroundColor(Color.TRANSPARENT)
-                    scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
-                    isVerticalScrollBarEnabled = false
-                    isHorizontalScrollBarEnabled = false
-
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.setGeolocationEnabled(false)
-                    @Suppress("DEPRECATION")
-                    settings.saveFormData = false
-                    @Suppress("DEPRECATION")
-                    settings.allowFileAccessFromFileURLs = false
-                    @Suppress("DEPRECATION")
-                    settings.allowUniversalAccessFromFileURLs = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        settings.safeBrowsingEnabled = true
-                    }
-                    settings.javaScriptCanOpenWindowsAutomatically = true
-                    settings.setSupportMultipleWindows(true)
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-
-                    webViewClient = object : WebViewClient() {
-                        override fun onReceivedError(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                            error: WebResourceError?
-                        ) {
-                            if (request?.isForMainFrame == true) {
-                                hasLoadError = true
-                                view?.loadUrl("about:blank")
-                            }
-                        }
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean {
-                            if (request == null) return false
-                            if (!request.isForMainFrame) return false
-                            val uri = request.url ?: return true
-                            val scheme = uri.scheme?.lowercase()
-                            if (
-                                request.hasGesture() &&
-                                (scheme == "http" || scheme == "https") &&
-                                !uri.host.isNullOrBlank()
-                            ) {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                            }
-                            return true
-                        }
-                    }
-
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onCreateWindow(
-                            view: WebView?,
-                            isDialog: Boolean,
-                            isUserGesture: Boolean,
-                            resultMsg: Message?
-                        ): Boolean {
-                            if (!isUserGesture || view == null || resultMsg == null) return false
-                            val popup = WebView(view.context).apply {
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        popupView: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val uri = request?.url ?: return true
-                                        val scheme = uri.scheme?.lowercase()
-                                        if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) {
-                                            runCatching {
-                                                view.context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, uri)
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                )
-                                            }
-                                        }
-                                        popupView?.destroy()
-                                        return true
-                                    }
-                                }
-                            }
-                            val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
-                            transport.webView = popup
-                            resultMsg.sendToTarget()
-                            return true
-                        }
-                    }
-
-                    loadDataWithBaseURL(
-                        "https://bauval.org/",
-                        LEADERBOARD_BANNER_HTML,
-                        "text/html",
-                        "utf-8",
-                        null
-                    )
-                }
+                createHardenedAdWebView(context) { hasLoadError = true }
             },
             onRelease = { webView ->
-                webView.destroy()
+                destroyHardenedAdWebView(webView)
             }
         )
     }

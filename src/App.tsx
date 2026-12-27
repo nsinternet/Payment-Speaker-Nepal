@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -29,6 +29,7 @@ import {
 } from './utils/nepaliFormatter';
 import { announcePaymentVoice, stopSpeaking } from './utils/audioEngine';
 import { AdBanner } from './components/AdBanner';
+import { AdInterstitial } from './components/AdInterstitial';
 import { KotlinProjectViewer } from './components/KotlinProjectViewer';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { useLatestApkRelease, usePWAUpdate } from './hooks/usePWA';
@@ -40,6 +41,9 @@ const PRESET_AMOUNTS = [50, 100, 250, 500, 1000, 5000];
 const WAVE_BARS = [36, 68, 92, 50, 88, 64, 96, 44, 78, 56, 86, 40];
 const HISTORY_STORAGE_KEY = 'psn_spoken_history_v1';
 const VOICE_SETTINGS_STORAGE_KEY = 'psn_voice_settings_v1';
+const INTERSTITIAL_DURATION_SECONDS = 15;
+const INTERSTITIAL_INTERVAL_MS = 45_000;
+const INTERSTITIAL_RESUME_MIN_GAP_MS = 30_000;
 
 const DEFAULT_SPEAK_SETTINGS: VoiceSettings = {
   enabled: true,
@@ -154,6 +158,35 @@ export default function App() {
   const latestApk = useLatestApkRelease();
   const { updateReady, applyUpdate } = usePWAUpdate();
   const [updateDialogOpen, setUpdateDialogOpen] = useState<boolean>(false);
+  const [showInterstitial, setShowInterstitial] = useState<boolean>(true);
+  const lastAdClosedAtRef = useRef<number>(0);
+
+  const handleCloseInterstitial = useCallback(() => {
+    setShowInterstitial(false);
+    lastAdClosedAtRef.current = Date.now();
+  }, []);
+
+  useEffect(() => {
+    if (showInterstitial || isSpeaking) return;
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === 'visible') {
+        setShowInterstitial(true);
+      }
+    }, INTERSTITIAL_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [showInterstitial, isSpeaking]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (showInterstitial || isSpeaking || lastAdClosedAtRef.current === 0) return;
+      if (Date.now() - lastAdClosedAtRef.current >= INTERSTITIAL_RESUME_MIN_GAP_MS) {
+        setShowInterstitial(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [showInterstitial, isSpeaking]);
 
   useEffect(() => {
     if (updateReady) {
@@ -1179,6 +1212,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Full-Screen 15-Second Sponsored Ad Overlay */}
+      <AdInterstitial
+        open={showInterstitial}
+        durationSeconds={INTERSTITIAL_DURATION_SECONDS}
+        onClose={handleCloseInterstitial}
+      />
     </div>
   );
 }

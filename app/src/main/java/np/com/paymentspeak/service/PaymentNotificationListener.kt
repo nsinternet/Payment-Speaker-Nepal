@@ -63,8 +63,11 @@ class PaymentNotificationListener : NotificationListenerService() {
         }
     }
 
+    @Volatile
     private var lastSignature: String = ""
+    @Volatile
     private var lastEventTimeMillis: Long = 0L
+    private val dedupeLock = Any()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -73,10 +76,13 @@ class PaymentNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val pkg = sbn?.packageName ?: return
+        val notification = sbn?.notification ?: return
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+
+        val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
 
-        val extras = sbn.notification?.extras ?: return
+        val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
@@ -101,11 +107,13 @@ class PaymentNotificationListener : NotificationListenerService() {
         // Avoid duplicate announcements when an app updates the same notification
         val signature = "$pkg|$amount|$isReceived|$isSent"
         val now = System.currentTimeMillis()
-        if (signature == lastSignature && (now - lastEventTimeMillis) < 3500L) {
-            return
+        synchronized(dedupeLock) {
+            if (signature == lastSignature && (now - lastEventTimeMillis) < 3500L) {
+                return
+            }
+            lastSignature = signature
+            lastEventTimeMillis = now
         }
-        lastSignature = signature
-        lastEventTimeMillis = now
 
         val sourceApp = WATCHED_WALLET_PACKAGES[pkg] ?: inferSourceLabel(pkg, lower)
         val direction = if (isReceived && !isSent) {

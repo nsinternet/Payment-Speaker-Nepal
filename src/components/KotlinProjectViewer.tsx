@@ -10,6 +10,7 @@ import updateCheckerKt from '../../app/src/main/java/np/com/paymentspeak/util/Ap
 import speechEngineKt from '../../app/src/main/java/np/com/paymentspeak/audio/PaymentSpeechEngine.kt?raw';
 import listenerKt from '../../app/src/main/java/np/com/paymentspeak/service/PaymentNotificationListener.kt?raw';
 import adMobBannerKt from '../../app/src/main/java/np/com/paymentspeak/ui/components/AdMobBanner.kt?raw';
+import fullScreenAdKt from '../../app/src/main/java/np/com/paymentspeak/ui/components/FullScreenAdOverlay.kt?raw';
 import themeKt from '../../app/src/main/java/np/com/paymentspeak/ui/theme/Theme.kt?raw';
 import modelsKt from '../../app/src/main/java/np/com/paymentspeak/model/PaymentModels.kt?raw';
 import manifestXml from '../../app/src/main/AndroidManifest.xml?raw';
@@ -76,6 +77,12 @@ const ANDROID_FILES: AndroidSourceFile[] = [
     label: 'AdMobBanner.kt',
     path: 'app/src/main/java/np/com/paymentspeak/ui/components/AdMobBanner.kt',
     content: adMobBannerKt,
+  },
+  {
+    id: 'fullscreenad',
+    label: 'FullScreenAdOverlay.kt',
+    path: 'app/src/main/java/np/com/paymentspeak/ui/components/FullScreenAdOverlay.kt',
+    content: fullScreenAdKt,
   },
   {
     id: 'theme',

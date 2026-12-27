@@ -2,6 +2,7 @@ import { ChimeProfile, VoiceSettings } from '../types';
 import { BuiltAnnouncement } from './nepaliFormatter';
 
 let sharedAudioCtx: AudioContext | null = null;
+let speechSessionId = 0;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -148,6 +149,7 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
 }
 
 export function stopSpeaking(): void {
+  speechSessionId += 1;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
@@ -161,6 +163,7 @@ export function announcePaymentVoice(
     onEnd?: () => void;
   }
 ): Promise<void> {
+  const session = ++speechSessionId;
   callbacks?.onStart?.();
   if (
     typeof window !== 'undefined' &&
@@ -251,5 +254,10 @@ export function announcePaymentVoice(
 
   return playPaymentChime(settings.chime, settings.volume)
     .catch(() => {})
-    .then(() => triggerSpeech());
+    .then(() => {
+      if (session !== speechSessionId) {
+        return;
+      }
+      return triggerSpeech();
+    });
 }

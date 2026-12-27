@@ -9,10 +9,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -45,9 +47,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,15 +70,21 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import np.com.paymentspeak.audio.PaymentSpeechEngine
 import np.com.paymentspeak.model.AnnouncementLanguage
 import np.com.paymentspeak.ui.SpeakViewModel
+import np.com.paymentspeak.ui.components.FullScreenAdOverlay
 import np.com.paymentspeak.ui.screens.HistoryScreen
 import np.com.paymentspeak.ui.screens.SpeakScreen
 import np.com.paymentspeak.ui.theme.PaymentSpeakTheme
 import np.com.paymentspeak.util.AppUpdateChecker
 import np.com.paymentspeak.util.AppUpdateInfo
 import java.io.File
+
+private const val INTERSTITIAL_DURATION_SECONDS = 15
+private const val INTERSTITIAL_INTERVAL_MS = 45_000L
+private const val INTERSTITIAL_RESUME_MIN_GAP_MS = 30_000L
 
 private enum class BottomTab { SPEAK, HISTORY }
 
@@ -113,28 +124,57 @@ private fun PaymentSpeakApp(
     var updateDismissed by remember { mutableStateOf(false) }
     var pendingApkFile by remember { mutableStateOf<File?>(null) }
     var signatureConflictInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var showFullScreenAd by remember { mutableStateOf(true) }
+    var isForeground by remember { mutableStateOf(true) }
+    var lastAdDismissedMs by remember { mutableLongStateOf(0L) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val currentShowAd by rememberUpdatedState(showFullScreenAd)
+    val currentIsSpeaking by rememberUpdatedState(uiState.isSpeaking)
+    val currentPendingApk by rememberUpdatedState(pendingApkFile)
+    val currentUpdateInfo by rememberUpdatedState(uiState.updateInfo)
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val file = pendingApkFile
+                isForeground = true
+                val file = currentPendingApk
                 if (file != null && AppUpdateChecker.canInstallUpdates(context)) {
                     pendingApkFile = null
                     updateDismissed = true
                     if (AppUpdateChecker.hasSignatureConflict(context, file)) {
-                        signatureConflictInfo = uiState.updateInfo
+                        signatureConflictInfo = currentUpdateInfo
                     } else {
                         AppUpdateChecker.installApk(context, file)
                     }
                 } else {
                     viewModel.checkForUpdates(force = false)
+                    val elapsed = System.currentTimeMillis() - lastAdDismissedMs
+                    if (
+                        !currentShowAd &&
+                        !currentIsSpeaking &&
+                        lastAdDismissedMs > 0L &&
+                        elapsed >= INTERSTITIAL_RESUME_MIN_GAP_MS
+                    ) {
+                        showFullScreenAd = true
+                    }
                 }
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                isForeground = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(showFullScreenAd, isForeground, uiState.isSpeaking) {
+        if (!showFullScreenAd && isForeground && !uiState.isSpeaking) {
+            delay(INTERSTITIAL_INTERVAL_MS)
+            if (isForeground && !uiState.isSpeaking) {
+                showFullScreenAd = true
+            }
+        }
     }
 
     val conflictUpdate = signatureConflictInfo
@@ -244,7 +284,8 @@ private fun PaymentSpeakApp(
         )
     }
 
-    Scaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -383,6 +424,17 @@ private fun PaymentSpeakApp(
                 onClearHistory = viewModel::clearHistory,
                 onGoToSpeak = { activeTab = BottomTab.SPEAK },
                 modifier = Modifier.padding(innerPadding)
+            )
+        }
+    }
+
+        if (showFullScreenAd) {
+            FullScreenAdOverlay(
+                durationSeconds = INTERSTITIAL_DURATION_SECONDS,
+                onDismiss = {
+                    showFullScreenAd = false
+                    lastAdDismissedMs = System.currentTimeMillis()
+                }
             )
         }
     }

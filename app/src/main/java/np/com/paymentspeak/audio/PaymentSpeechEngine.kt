@@ -10,6 +10,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +73,7 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
     private var ttsReady = false
     private var triedGoogleFallback = false
     private val pendingSpeeches = mutableListOf<() -> Unit>()
+    private var speakJob: Job? = null
     private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -108,6 +110,11 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
+                    releaseWakeLock()
+                    _state.update { it.copy(isSpeaking = false, speakingId = null) }
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
                     releaseWakeLock()
                     _state.update { it.copy(isSpeaking = false, speakingId = null) }
                 }
@@ -166,24 +173,33 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
 
         val executeSpeak = {
             val engine = tts
-            if (engine != null && ttsReady) {
+            if (engine != null && ttsReady && _state.value.speakerEnabled) {
+                speakJob?.cancel()
                 acquireWakeLock()
                 engine.stop()
                 _state.update { it.copy(isSpeaking = true, speakingId = recordId) }
 
-                scope.launch {
-                    if (current.speakMode == SpeakMode.CHIME_AND_SPEAK) {
-                        playChime((current.volume * 100).toInt().coerceIn(10, 100))
+                speakJob = scope.launch {
+                    val activeState = _state.value
+                    if (activeState.speakMode == SpeakMode.CHIME_AND_SPEAK) {
+                        playChime((activeState.volume * 100).toInt().coerceIn(10, 100))
                         delay(280)
                     }
 
+                    if (!_state.value.speakerEnabled) {
+                        releaseWakeLock()
+                        _state.update { it.copy(isSpeaking = false, speakingId = null) }
+                        return@launch
+                    }
+
+                    val latestState = _state.value
                     val script = NepaliNumberWords.buildScript(amount, direction)
                     val params = Bundle().apply {
                         putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
-                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, current.volume)
+                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, latestState.volume)
                     }
 
-                    when (current.language) {
+                    val speakStatus = when (latestState.language) {
                         AnnouncementLanguage.NEPALI -> {
                             val hasDevanagari = selectDevanagariLocale(engine)
                             if (hasDevanagari) {
@@ -209,6 +225,11 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
                             }
                         }
                     }
+
+                    if (speakStatus == TextToSpeech.ERROR) {
+                        releaseWakeLock()
+                        _state.update { it.copy(isSpeaking = false, speakingId = null) }
+                    }
                 }
             }
         }
@@ -217,12 +238,20 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
             executeSpeak()
         } else {
             synchronized(pendingSpeeches) {
+                if (pendingSpeeches.size >= 3) {
+                    pendingSpeeches.removeAt(0)
+                }
                 pendingSpeeches.add(executeSpeak)
             }
         }
     }
 
     fun stopSpeaking() {
+        speakJob?.cancel()
+        speakJob = null
+        synchronized(pendingSpeeches) {
+            pendingSpeeches.clear()
+        }
         tts?.stop()
         releaseWakeLock()
         _state.update { it.copy(isSpeaking = false, speakingId = null) }
@@ -262,8 +291,10 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
     fun toggleSpeaker() {
         val next = !_state.value.speakerEnabled
         prefs.edit().putBoolean("speaker_enabled", next).apply()
-        if (!next) tts?.stop()
-        _state.update { it.copy(speakerEnabled = next, isSpeaking = if (next) it.isSpeaking else false) }
+        if (!next) {
+            stopSpeaking()
+        }
+        _state.update { it.copy(speakerEnabled = next) }
     }
 
     fun toggleSpeakMode() {
@@ -313,6 +344,10 @@ class PaymentSpeechEngine private constructor(context: Context) : TextToSpeech.O
         try {
             val tone = ToneGenerator(AudioManager.STREAM_MUSIC, volumePercent)
             tone.startTone(ToneGenerator.TONE_PROP_ACK, 260)
+            scope.launch {
+                delay(320)
+                runCatching { tone.release() }
+            }
         } catch (_: Exception) {
         }
     }
